@@ -145,6 +145,33 @@ try {
     approveStaff:      function(uid){ return set(ref(db,"staff/"+uid+"/status"),"approved").then(function(){ return set(ref(db,"staff/"+uid+"/approvedAt"),new Date().toISOString()); }).then(function(){ return set(ref(db,"staff/"+uid+"/approvedBy"), auth.currentUser?(auth.currentUser.displayName||auth.currentUser.email):"Lead"); }); },
     rejectStaff:       function(uid){ return set(ref(db,"staff/"+uid+"/status"),"rejected"); },
     deactivateStaff:   function(uid){ return set(ref(db,"staff/"+uid+"/status"),"inactive").then(function(){ return set(ref(db,"staff/"+uid+"/deactivatedAt"),new Date().toISOString()); }).then(function(){ return set(ref(db,"staff/"+uid+"/deactivatedBy"), auth.currentUser?(auth.currentUser.displayName||auth.currentUser.email):"Lead"); }); },
+
+    // Get own status — used by auto-kick watcher
+    getMyStatus: function(uid){
+      return get(ref(db,"staff/"+uid+"/status")).then(function(s){ return s.val(); });
+    },
+
+    // Set staff role
+    setStaffRole: function(uid, role){
+      return set(ref(db,"staff/"+uid+"/role"), role);
+    },
+
+    // Request name change — stored in staff record for Lead to approve
+    requestNameChange: function(uid, newName, currentName){
+      return set(ref(db,"staff/"+uid+"/nameChangeRequest"),{
+        requested: newName,
+        current: currentName,
+        requestedAt: new Date().toISOString(),
+        status: "pending"
+      });
+    },
+
+    // Approve name change
+    approveNameChange: function(uid, newName){
+      return set(ref(db,"staff/"+uid+"/name"), newName).then(function(){
+        return set(ref(db,"staff/"+uid+"/nameChangeRequest/status"),"approved");
+      });
+    },
     watchPendingStaff: function(cb){ onValue(ref(db,"staff"),function(snap){ var all=snap.val()||{}; cb(Object.values(all).filter(function(s){ return s.status==="pending"; }).length); }); }
   };
 

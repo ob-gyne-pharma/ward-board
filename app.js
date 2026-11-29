@@ -714,10 +714,14 @@
       var row = document.createElement("div");
       row.style.cssText = "border:1px solid var(--line);border-radius:var(--r-md);padding:10px 12px;";
 
+      var roleLabel = getRoleLabel ? getRoleLabel(s.role||"staff") : (s.role||"staff");
+      var ncReq = s.nameChangeRequest && s.nameChangeRequest.status === "pending";
       var nameHtml = '<div style="font-weight:600;font-size:0.86rem;">'+escapeHtml(s.name||"Unknown")+
         (s.status==="inactive"?' <span style="font-size:0.68rem;color:var(--red);font-weight:400;">(inactive)</span>':'')+
         '</div>'+
         '<div style="font-size:0.72rem;color:var(--ink-mute);">'+escapeHtml(s.email||"")+'</div>'+
+        '<div style="font-size:0.72rem;color:var(--accent);margin-top:2px;">'+escapeHtml(roleLabel)+'</div>'+
+        (ncReq?'<div style="font-size:0.68rem;color:var(--amber);margin-top:2px;">⏳ Name change request: "'+escapeHtml(s.nameChangeRequest.requested)+'"</div>':'')+
         (s.requestedAt?'<div style="font-size:0.68rem;color:var(--ink-mute);">Registered: '+fmtDateShort(s.requestedAt)+'</div>':'')+
         (s.approvedBy?'<div style="font-size:0.68rem;color:var(--accent);">Approved by: '+escapeHtml(s.approvedBy)+'</div>':'')+
         (s.deactivatedBy?'<div style="font-size:0.68rem;color:var(--red);">Removed by: '+escapeHtml(s.deactivatedBy)+'</div>':'');
@@ -729,7 +733,9 @@
         btns += '<button class="btn-primary btn-small" data-action="approve" data-uid="'+escapeHtml(s.uid)+'">✓ Approve</button>';
         btns += '<button class="btn-danger-outline btn-small" data-action="reject" data-uid="'+escapeHtml(s.uid)+'">✕ Reject</button>';
       } else if(s.status === "approved"){
-        btns += '<button class="btn-danger-outline btn-small" data-action="deactivate" data-uid="'+escapeHtml(s.uid)+'" data-name="'+escapeHtml(s.name||"")+'">Remove access</button>';
+        btns += '<button class="btn-outline btn-small" data-action="assignRole" data-uid="'+escapeHtml(s.uid)+'" data-name="'+escapeHtml(s.name||"")+'" data-role="'+escapeHtml(s.role||"staff")+'">🏷 Role</button>';
+        btns += '<button class="btn-danger-outline btn-small" data-action="deactivate" data-uid="'+escapeHtml(s.uid)+'" data-name="'+escapeHtml(s.name||"")+'">Remove</button>';
+        if(ncReq) btns += '<button class="btn-outline btn-small" data-action="approveNameChange" data-uid="'+escapeHtml(s.uid)+'" data-name="'+escapeHtml((s.nameChangeRequest||{}).requested||"")+'">✓ Name</button>';
       } else if(s.status === "inactive" || s.status === "rejected"){
         btns += '<button class="btn-outline btn-small" data-action="reactivate" data-uid="'+escapeHtml(s.uid)+'">↺ Reactivate</button>';
       }
@@ -786,6 +792,20 @@
               showToast("✓ "+escapeHtml(s.name)+" reactivated");
               loadStaffList();
             });
+
+          } else if(action === "assignRole"){
+            var currentRole = btn.dataset.role || "staff";
+            if(window.assignStaffRole) window.assignStaffRole(uid, name, currentRole);
+
+          } else if(action === "approveNameChange"){
+            var newName = btn.dataset.name || "";
+            showConfirm("Approve name change", "Change " + (s.name||"staff") + "'s name to \"" + newName + "\"?", "Approve", "btn-primary", function(){
+              window.firebaseAuth.approveNameChange(uid, newName).then(function(){
+                showToast("✅ Name changed to " + newName);
+                hodLog("nameChange", (s.name||"Staff") + " → " + newName, "Staff");
+                loadStaffList();
+              }).catch(function(e){ showToast("Error: " + e.message); });
+            });
           }
         };
       });
@@ -834,6 +854,9 @@
     if(pendOv) pendOv.classList.remove("show");
     var appContent = document.getElementById("appContent");
     if(appContent) appContent.style.display = "block";
+    // Store role for permission checks + start session watcher
+    if(data && data.role) localStorage.setItem("wb_my_role", data.role);
+    if(user && user.uid) startSessionWatch(user.uid);
     // Sync display name into app's staff name system
     var displayName = user.displayName || user.email.split("@")[0];
     setStaffName(displayName);
@@ -1204,13 +1227,21 @@
   var authSignOutBtn = document.getElementById("authSignOutBtn");
   if(authSignOutBtn){
     authSignOutBtn.onclick = function(){
-      document.getElementById("overflowMenu").style.display = "none";
+      var om = document.getElementById("overflowMenu");
+      if(om) om.style.display = "none";
       showConfirm("Sign out", "Sign out of Ward Board on this device?", "Sign out", "btn-danger-outline", function(){
         if(window.firebaseAuth) window.firebaseAuth.signOut().then(function(){
           var btn = document.getElementById("staffNameBtn");
           if(btn) btn.textContent = "👤 Sign in";
           var appContent = document.getElementById("appContent");
           if(appContent) appContent.style.display = "none";
+          // Clear cached approval so next login goes through full auth
+          localStorage.removeItem("wb_hosp_id");
+          localStorage.removeItem("wb_dept_id");
+          // Show login screen
+          if(window.showLoginModal) window.showLoginModal();
+        }).catch(function(e){
+          showToast("Sign out failed: " + e.message);
         });
       });
     };
@@ -3940,6 +3971,187 @@
     render();
   }, 60000);
 
+
+  /* ============================================================
+     ROLE DEFINITIONS
+  ============================================================ */
+  var ROLE_DEFS = {
+    //                                           Admit   Discharge  EditAny  Approve  Deactivate  PIN
+    lead:       { label:"🔑 Dept Head / Lead",   level:5, canAdmit:true,  canDischarge:true,  canEditAny:true,  canApprove:true,  canDeactivate:true,  canChangePin:true  },
+    unit_head:  { label:"🏢 Unit Head",          level:5, canAdmit:true,  canDischarge:true,  canEditAny:true,  canApprove:true,  canDeactivate:true,  canChangePin:true  },
+    consultant: { label:"👨‍⚕️ Consultant",         level:3, canAdmit:true,  canDischarge:true,  canEditAny:true,  canApprove:true,  canDeactivate:false, canChangePin:false },
+    senior:     { label:"🩻 Senior",             level:3, canAdmit:true,  canDischarge:true,  canEditAny:true,  canApprove:true,  canDeactivate:false, canChangePin:false },
+    staff:      { label:"👤 Staff",              level:1, canAdmit:true,  canDischarge:true,  canEditAny:false, canApprove:false, canDeactivate:false, canChangePin:false }
+  };
+
+  function getRoleDef(role){ return ROLE_DEFS[role] || ROLE_DEFS.staff; }
+  function getRoleLabel(role){ return getRoleDef(role).label; }
+  function canCurrentUserDo(action){
+    var myRole = localStorage.getItem("wb_my_role") || "staff";
+    var def = getRoleDef(myRole);
+    return !!def[action];
+  }
+
+  /* ── Auto-kick deactivated/rejected users ── */
+  function startSessionWatch(uid){
+    if(!uid || !window.firebaseAuth) return;
+    // Poll own staff record every 30s — if deactivated, sign out
+    setInterval(function(){
+      if(!window.firebaseAuth || !window.firebaseAuth.getMyStatus) return;
+      window.firebaseAuth.getMyStatus(uid).then(function(status){
+        if(status === "inactive" || status === "rejected"){
+          showToast("⚠️ Your access has been revoked. Signing out.");
+          setTimeout(function(){
+            if(window.firebaseAuth) window.firebaseAuth.signOut().then(function(){
+              if(window.showLoginModal) window.showLoginModal();
+              var appContent = document.getElementById("appContent");
+              if(appContent) appContent.style.display = "none";
+            });
+          }, 2000);
+        }
+      }).catch(function(){});
+    }, 30000);
+  }
+
+  /* ── Change Password ── */
+  (function(){
+    var btn = document.getElementById("changePasswordBtn");
+    var overlay = document.getElementById("changePasswordOverlay");
+    var closeBtn = document.getElementById("closeChangePassword");
+    var submitBtn = document.getElementById("cpSubmitBtn");
+    var errEl = document.getElementById("cpError");
+
+    if(btn) btn.onclick = function(){
+      var om = document.getElementById("overflowMenu");
+      if(om) om.style.display = "none";
+      var cp = document.getElementById("cpCurrentPass");
+      var np = document.getElementById("cpNewPass");
+      var cnp = document.getElementById("cpConfirmPass");
+      if(cp) cp.value = "";
+      if(np) np.value = "";
+      if(cnp) cnp.value = "";
+      if(errEl) errEl.style.display = "none";
+      if(overlay) overlay.classList.add("show");
+    };
+    if(closeBtn) closeBtn.onclick = function(){ if(overlay) overlay.classList.remove("show"); };
+
+    if(submitBtn) submitBtn.onclick = function(){
+      var currentPass = (document.getElementById("cpCurrentPass")||{}).value||"";
+      var newPass     = (document.getElementById("cpNewPass")||{}).value||"";
+      var confirmPass = (document.getElementById("cpConfirmPass")||{}).value||"";
+
+      if(!currentPass){ showCpError("Please enter your current password."); return; }
+      if(newPass.length < 6){ showCpError("New password must be at least 6 characters."); return; }
+      if(newPass !== confirmPass){ showCpError("Passwords do not match."); return; }
+
+      submitBtn.textContent = "Changing…"; submitBtn.disabled = true;
+
+      // Re-authenticate then update password
+      var user = window.firebaseAuth ? window.firebaseAuth.currentUser() : null;
+      if(!user){ showCpError("Not signed in."); return; }
+
+      // Use Firebase re-auth
+      import("https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js").then(function(m){
+        var cred = m.EmailAuthProvider.credential(user.email, currentPass);
+        return m.reauthenticateWithCredential(user, cred).then(function(){
+          return m.updatePassword(user, newPass);
+        });
+      }).then(function(){
+        submitBtn.textContent = "Change password"; submitBtn.disabled = false;
+        if(overlay) overlay.classList.remove("show");
+        showToast("✅ Password changed successfully");
+      }).catch(function(e){
+        submitBtn.textContent = "Change password"; submitBtn.disabled = false;
+        var msg = e.code === "auth/wrong-password" ? "Current password is incorrect." :
+                  e.code === "auth/too-many-requests" ? "Too many attempts. Try again later." :
+                  e.message || "Failed to change password.";
+        showCpError(msg);
+      });
+    };
+
+    function showCpError(msg){
+      if(errEl){ errEl.textContent = msg; errEl.style.display = "block"; }
+    }
+  })();
+
+  /* ── Request Name Change ── */
+  (function(){
+    var btn     = document.getElementById("requestNameChangeBtn");
+    var overlay = document.getElementById("nameChangeOverlay");
+    var closeBtn= document.getElementById("closeNameChange");
+    var submitBtn= document.getElementById("ncSubmitBtn");
+    var errEl   = document.getElementById("ncError");
+    var inp     = document.getElementById("ncNewName");
+
+    if(btn) btn.onclick = function(){
+      var om = document.getElementById("overflowMenu");
+      if(om) om.style.display = "none";
+      if(inp) inp.value = getStaffName() || "";
+      if(errEl) errEl.style.display = "none";
+      if(overlay) overlay.classList.add("show");
+    };
+    if(closeBtn) closeBtn.onclick = function(){ if(overlay) overlay.classList.remove("show"); };
+
+    if(submitBtn) submitBtn.onclick = function(){
+      var newName = (inp ? inp.value : "").trim();
+      if(!newName || newName.length < 2){ if(errEl){ errEl.textContent = "Please enter a valid name."; errEl.style.display = "block"; } return; }
+
+      submitBtn.textContent = "Sending…"; submitBtn.disabled = true;
+
+      // Store name change request in Firebase under staff record
+      var uid = window.firebaseAuth ? window.firebaseAuth.getUID() : null;
+      if(uid && window.firebaseAuth && window.firebaseAuth.requestNameChange){
+        window.firebaseAuth.requestNameChange(uid, newName, getStaffName()).then(function(){
+          submitBtn.textContent = "Send request to Lead"; submitBtn.disabled = false;
+          if(overlay) overlay.classList.remove("show");
+          showToast("✅ Name change request sent to Lead for approval");
+          hodLog("nameRequest", "Name change requested: " + getStaffName() + " → " + newName, "Staff");
+        }).catch(function(e){
+          submitBtn.textContent = "Send request to Lead"; submitBtn.disabled = false;
+          if(errEl){ errEl.textContent = e.message || "Failed to send request."; errEl.style.display = "block"; }
+        });
+      } else {
+        submitBtn.textContent = "Send request to Lead"; submitBtn.disabled = false;
+        showToast("⚠️ Could not send request — check connection");
+      }
+    };
+  })();
+
+  /* ── Role assignment in staff approval ── */
+  window.assignStaffRole = function(uid, name, currentRole){
+    var roles = Object.keys(ROLE_DEFS);
+    var html = '<div style="padding:16px;">' +
+      '<p style="font-size:0.85rem;color:var(--ink-soft);margin-bottom:14px;">Set role for <strong>' + escapeHtml(name) + '</strong>:</p>' +
+      roles.map(function(r){
+        var d = ROLE_DEFS[r];
+        return '<button onclick="window._setRole(\'' + uid + '\',\'' + r + '\',\'' + escapeHtml(name) + '\')" style="width:100%;text-align:left;padding:10px 14px;margin-bottom:6px;border-radius:8px;border:1px solid var(--line);background:' + (r === currentRole ? "var(--accent-soft)" : "var(--card)") + ';color:var(--ink);font-size:0.85rem;cursor:pointer;font-family:inherit;">' +
+          d.label + ' <span style="font-size:0.72rem;color:var(--ink-soft);float:right;">Level ' + d.level + '</span></button>';
+      }).join("") +
+      '</div>';
+
+    // Show in a simple overlay
+    var roleModal = document.createElement("div");
+    roleModal.id = "roleAssignModal";
+    roleModal.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,0.6);z-index:9999;display:flex;align-items:center;justify-content:center;";
+    roleModal.innerHTML = '<div style="background:var(--card);border-radius:14px;padding:0;max-width:340px;width:calc(100% - 32px);box-shadow:0 20px 60px rgba(0,0,0,0.3);">' +
+      '<div style="display:flex;align-items:center;justify-content:space-between;padding:14px 16px;border-bottom:1px solid var(--line);">' +
+      '<strong style="font-size:0.95rem;">Assign role</strong>' +
+      '<button onclick="document.getElementById(\'roleAssignModal\').remove()" style="background:none;border:none;font-size:1.2rem;cursor:pointer;color:var(--ink-soft);">✕</button>' +
+      '</div>' + html + '</div>';
+    document.body.appendChild(roleModal);
+  };
+
+  window._setRole = function(uid, role, name){
+    var modal = document.getElementById("roleAssignModal");
+    if(modal) modal.remove();
+    if(window.firebaseAuth && window.firebaseAuth.setStaffRole){
+      window.firebaseAuth.setStaffRole(uid, role).then(function(){
+        showToast("✅ " + name + " set as " + getRoleLabel(role));
+        hodLog("roleChange", name + " assigned role: " + getRoleLabel(role), "Staff");
+        loadStaffList();
+      }).catch(function(e){ showToast("Error: " + e.message); });
+    }
+  };
 
   loadState();
   if(getStaffName() && staffBtn){ staffBtn.textContent = "👤 " + getStaffName(); }
