@@ -384,6 +384,9 @@
     overflow-y: auto; -webkit-overflow-scrolling: touch;
   }
   .overlay.show { display: flex; }
+  /* Confirm and alert dialogs always appear above everything */
+  #confirmOverlay { z-index: 500; }
+  #roleAssignModal { z-index: 500; }
   .modal {
     background: var(--card); border-radius: var(--r-xl); width: 100%; max-width: 600px;
     box-shadow: 0 24px 64px rgba(0,0,0,0.22);

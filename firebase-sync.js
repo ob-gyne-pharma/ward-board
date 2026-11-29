@@ -151,6 +151,11 @@ try {
       return get(ref(db,"staff/"+uid+"/status")).then(function(s){ return s.val(); });
     },
 
+    // Remove own staff record on account deletion
+    removeStaffRecord: function(uid){
+      return set(ref(db,"staff/"+uid), null);
+    },
+
     // Set staff role
     setStaffRole: function(uid, role){
       return set(ref(db,"staff/"+uid+"/role"), role);

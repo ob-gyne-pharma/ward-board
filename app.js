@@ -773,16 +773,18 @@
           } else if(action === "deactivate"){
             showConfirm(
               "Remove access",
-              "Remove "+name+"'s access to Ward Board?\n\nTheir historical records will show their name as inactive. They will not be able to sign in until reactivated.",
+              "Remove " + name + "'s access? They will be signed out automatically within 30 seconds.",
               "Remove access",
               "btn-danger-outline",
               function(){
                 window.firebaseAuth.deactivateStaff(uid, name).then(function(){
-                  showToast("✓ "+escapeHtml(name)+" removed");
-                  loadStaffList();
-                  // Log to activity feed
-                  hodLog("edit", "Staff access removed: "+name, "Admin");
+                  showToast("✅ " + escapeHtml(name) + " removed — they will be signed out shortly");
+                  hodLog("edit", "Staff access removed: " + name, "Admin");
                   saveState();
+                  // Delay reload to let Firebase write propagate
+                  setTimeout(function(){ loadStaffList(); }, 1000);
+                }).catch(function(e){
+                  showToast("⚠️ Error: " + e.message);
                 });
               }
             );
@@ -4012,6 +4014,64 @@
       }).catch(function(){});
     }, 30000);
   }
+
+  /* ── Delete Account ── */
+  (function(){
+    var btn     = document.getElementById("deleteAccountBtn");
+    var overlay = document.getElementById("deleteAccountOverlay");
+    var closeBtn= document.getElementById("closeDeleteAccount");
+    var submitBtn= document.getElementById("daSubmitBtn");
+    var errEl   = document.getElementById("daError");
+    var passInp = document.getElementById("daPassword");
+
+    if(btn) btn.onclick = function(){
+      var om = document.getElementById("overflowMenu");
+      if(om) om.style.display = "none";
+      if(passInp) passInp.value = "";
+      if(errEl) errEl.style.display = "none";
+      if(overlay) overlay.classList.add("show");
+    };
+    if(closeBtn) closeBtn.onclick = function(){ if(overlay) overlay.classList.remove("show"); };
+
+    if(submitBtn) submitBtn.onclick = function(){
+      var pass = passInp ? passInp.value : "";
+      if(!pass){ showDaError("Please enter your password."); return; }
+      submitBtn.textContent = "Deleting…"; submitBtn.disabled = true;
+
+      var user = window.firebaseAuth ? window.firebaseAuth.currentUser() : null;
+      if(!user){ showDaError("Not signed in."); return; }
+
+      import("https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js").then(function(m){
+        var cred = m.EmailAuthProvider.credential(user.email, pass);
+        return m.reauthenticateWithCredential(user, cred).then(function(){
+          // Remove staff record from Firebase
+          if(window.firebaseAuth && window.firebaseAuth.removeStaffRecord) {
+            return window.firebaseAuth.removeStaffRecord(user.uid);
+          }
+        }).then(function(){
+          return m.deleteUser(user);
+        });
+      }).then(function(){
+        if(overlay) overlay.classList.remove("show");
+        var appContent = document.getElementById("appContent");
+        if(appContent) appContent.style.display = "none";
+        localStorage.clear();
+        if(window.showLoginModal) window.showLoginModal();
+        showToast("Account deleted. Goodbye.");
+      }).catch(function(e){
+        submitBtn.textContent = "Permanently delete my account";
+        submitBtn.disabled = false;
+        var msg = e.code === "auth/wrong-password" ? "Incorrect password." :
+                  e.code === "auth/too-many-requests" ? "Too many attempts. Try again later." :
+                  e.message || "Failed to delete account.";
+        showDaError(msg);
+      });
+    };
+
+    function showDaError(msg){
+      if(errEl){ errEl.textContent = msg; errEl.style.display = "block"; }
+    }
+  })();
 
   /* ── Change Password ── */
   (function(){

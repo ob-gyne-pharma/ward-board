@@ -69,6 +69,7 @@
         <button class="overflow-item" id="changePasswordBtn">🔑 Change password</button>
         <button class="overflow-item" id="requestNameChangeBtn">✏️ Request name change</button>
         <button class="overflow-item" id="authSignOutBtn" style="color:var(--red);">↩ Sign out</button>
+        <button class="overflow-item" id="deleteAccountBtn" style="color:var(--red);">🗑 Delete my account</button>
         <div class="overflow-divider"></div>
         <button class="overflow-item" onclick="document.getElementById('shortcutsOverlay').classList.add('show');document.getElementById('overflowMenu').style.display='none';">⌨️ Keyboard shortcuts</button>
         <div class="overflow-status" id="cloudStatus">☁️ Connecting…</div>
@@ -991,6 +992,29 @@
       <button class="modal-close" id="closeSignedHandoversModal">✕</button>
     </div>
     <div class="modal-body" style="padding:0;max-height:70vh;overflow-y:auto;" id="signedHandoversBody"></div>
+  </div>
+</div>
+
+<!-- ══ DELETE ACCOUNT MODAL ══ -->
+<div class="overlay" id="deleteAccountOverlay" style="z-index:500;">
+  <div class="modal" style="max-width:380px;">
+    <div class="modal-swipe-bar"></div>
+    <div class="modal-head">
+      <h2 style="color:var(--red);">🗑 Delete my account</h2>
+      <button class="modal-close" id="closeDeleteAccount">✕</button>
+    </div>
+    <div class="modal-body" style="padding:20px 24px;">
+      <div style="background:var(--red-soft);border:1px solid var(--red-mid);border-radius:10px;padding:12px 14px;margin-bottom:16px;">
+        <p style="font-size:0.85rem;color:var(--red);font-weight:600;margin-bottom:4px;">⚠️ This cannot be undone</p>
+        <p style="font-size:0.82rem;color:var(--ink-soft);line-height:1.5;">Your account and all associated data will be permanently deleted. Any patients you admitted or updated will retain your name in their history.</p>
+      </div>
+      <div class="form-field">
+        <label>Enter your password to confirm</label>
+        <input type="password" id="daPassword" placeholder="Your password" autocomplete="current-password">
+      </div>
+      <div id="daError" style="display:none;color:var(--red);font-size:0.8rem;margin-bottom:10px;"></div>
+      <button class="btn-danger-outline" id="daSubmitBtn" style="width:100%;">Permanently delete my account</button>
+    </div>
   </div>
 </div>
 
