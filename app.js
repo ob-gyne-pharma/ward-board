@@ -733,7 +733,11 @@
         btns += '<button class="btn-primary btn-small" data-action="approve" data-uid="'+escapeHtml(s.uid)+'">✓ Approve</button>';
         btns += '<button class="btn-danger-outline btn-small" data-action="reject" data-uid="'+escapeHtml(s.uid)+'">✕ Reject</button>';
       } else if(s.status === "approved"){
-        btns += '<button class="btn-outline btn-small" data-action="assignRole" data-uid="'+escapeHtml(s.uid)+'" data-name="'+escapeHtml(s.name||"")+'" data-role="'+escapeHtml(s.role||"staff")+'">🏷 Role</button>';
+        // Inline role selector
+        var roleOptions = Object.keys(ROLE_DEFS).map(function(r){
+          return '<option value="'+r+'"'+(r===(s.role||"staff")?" selected":"")+'>'+ROLE_DEFS[r].label+'</option>';
+        }).join("");
+        btns += '<select class="staff-role-select" data-uid="'+escapeHtml(s.uid)+'" data-name="'+escapeHtml(s.name||"")+'" style="font-size:0.78rem;padding:4px 8px;border-radius:6px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer;font-family:inherit;">'+roleOptions+'</select>';
         btns += '<button class="btn-danger-outline btn-small" data-action="deactivate" data-uid="'+escapeHtml(s.uid)+'" data-name="'+escapeHtml(s.name||"")+'">Remove</button>';
         if(ncReq) btns += '<button class="btn-outline btn-small" data-action="approveNameChange" data-uid="'+escapeHtml(s.uid)+'" data-name="'+escapeHtml((s.nameChangeRequest||{}).requested||"")+'">✓ Name</button>';
       } else if(s.status === "inactive" || s.status === "rejected"){
@@ -758,8 +762,10 @@
           if(action === "approve"){
             btn.textContent = "Approving…"; btn.disabled = true;
             window.firebaseAuth.approveStaff(uid).then(function(){
-              showToast("✓ "+escapeHtml(s.name)+" approved");
-              loadStaffList();
+              showToast("✓ "+escapeHtml(s.name)+" approved — now assign their role");
+              // Immediately open role assignment
+              if(window.assignStaffRole) window.assignStaffRole(uid, s.name||name, "staff");
+              setTimeout(function(){ loadStaffList(); }, 1500);
             }).catch(function(e){ showToast("Error: "+e.message); btn.disabled=false; });
 
           } else if(action === "reject"){
@@ -811,6 +817,20 @@
           }
         };
       });
+
+      // Wire inline role select
+      var roleSelect = row.querySelector(".staff-role-select");
+      if(roleSelect) roleSelect.onchange = function(){
+        var newRole = roleSelect.value;
+        var sName   = roleSelect.getAttribute("data-name");
+        var sUid    = roleSelect.getAttribute("data-uid");
+        if(window.firebaseAuth && window.firebaseAuth.setStaffRole){
+          window.firebaseAuth.setStaffRole(sUid, newRole).then(function(){
+            showToast("✅ " + escapeHtml(sName) + " → " + getRoleLabel(newRole));
+            hodLog("roleChange", escapeHtml(sName) + " assigned: " + getRoleLabel(newRole), "Staff");
+          }).catch(function(e){ showToast("Error: " + e.message); });
+        }
+      };
 
       container.appendChild(row);
     });
@@ -926,126 +946,10 @@
   }
 
   /* ── Staff management (Lead panel) ──────────────────────── */
-  function renderStaffMgmt(){
-    var container = document.getElementById("staffMgmtList");
-    var badge     = document.getElementById("pendingBadge");
-    if(!container || !window.firebaseAuth) return;
-
-    container.innerHTML = '<div style="font-size:0.8rem;color:var(--ink-mute);padding:8px 0;">Loading staff…</div>';
-
-    window.firebaseAuth.loadAllStaff().then(function(allStaff){
-      container.innerHTML = "";
-      var entries = Object.values(allStaff);
-      if(!entries.length){
-        container.innerHTML = '<div style="font-size:0.8rem;color:var(--ink-mute);">No staff registered yet.</div>';
-        return;
-      }
-
-      // Sort: pending first, then approved, then inactive/rejected
-      var order = {pending:0, approved:1, inactive:2, rejected:3};
-      entries.sort(function(a,b){ return (order[a.status]||9)-(order[b.status]||9); });
-
-      var pendingCount = entries.filter(function(s){ return s.status==="pending"; }).length;
-      if(badge){
-        badge.textContent = pendingCount + " pending";
-        badge.style.display = pendingCount ? "inline" : "none";
-      }
-
-      entries.forEach(function(s){
-        var row = document.createElement("div");
-        row.style.cssText = "border:1px solid var(--line);border-radius:var(--r-md);padding:10px 12px;display:flex;flex-direction:column;gap:6px;";
-
-        // Status colour
-        var statusColor = s.status==="approved" ? "var(--accent)" :
-                          s.status==="pending"  ? "var(--amber)"  :
-                          s.status==="inactive" ? "var(--ink-mute)" : "var(--red)";
-        var statusLabel = {approved:"✓ Active", pending:"⏳ Pending", inactive:"✗ Inactive", rejected:"✗ Rejected"}[s.status] || s.status;
-
-        row.innerHTML =
-          '<div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;">'+
-            '<span style="font-weight:700;font-size:0.88rem;">'+escapeHtml(s.name||"Unknown")+'</span>'+
-            '<span style="font-size:0.68rem;font-weight:700;color:'+statusColor+';">'+statusLabel+'</span>'+
-          '</div>'+
-          '<div style="font-size:0.76rem;color:var(--ink-soft);">'+escapeHtml(s.email||"")+'</div>'+
-          (s.requestedAt ? '<div style="font-size:0.68rem;color:var(--ink-mute);">Requested: '+fmtTime(s.requestedAt)+'</div>' : '')+
-          (s.approvedBy  ? '<div style="font-size:0.68rem;color:var(--ink-mute);">Approved by: '+escapeHtml(s.approvedBy)+'</div>' : '')+
-          (s.deactivatedAt ? '<div style="font-size:0.68rem;color:var(--ink-mute);">Deactivated: '+fmtTime(s.deactivatedAt)+' by '+escapeHtml(s.deactivatedBy||"Lead")+'</div>' : '');
-
-        // Action buttons
-        var actions = document.createElement("div");
-        actions.style.cssText = "display:flex;gap:6px;flex-wrap:wrap;margin-top:2px;";
-
-        if(s.status === "pending"){
-          var approveBtn = document.createElement("button");
-          approveBtn.className = "btn-primary btn-small";
-          approveBtn.textContent = "✓ Approve";
-          approveBtn.onclick = function(){
-            approveBtn.textContent = "Approving…"; approveBtn.disabled = true;
-            window.firebaseAuth.approveStaff(s.uid).then(function(){
-              showToast("✓ "+escapeHtml(s.name)+" approved");
-              renderStaffMgmt();
-            }).catch(function(e){ showToast("Error: "+e.message); });
-          };
-          var rejectBtn = document.createElement("button");
-          rejectBtn.className = "btn-danger-outline btn-small";
-          rejectBtn.textContent = "✗ Reject";
-          rejectBtn.onclick = function(){
-            showConfirm("Reject request", "Reject "+s.name+"'s access request? They will not be able to access the ward board.", "Reject", "btn-danger-outline", function(){
-              window.firebaseAuth.rejectStaff(s.uid).then(function(){
-                showToast("Request rejected");
-                renderStaffMgmt();
-              });
-            });
-          };
-          actions.appendChild(approveBtn);
-          actions.appendChild(rejectBtn);
-        } else if(s.status === "approved"){
-          // Don't allow deactivating yourself
-          var currentUID = window.firebaseAuth.getUID();
-          if(s.uid !== currentUID){
-            var deactBtn = document.createElement("button");
-            deactBtn.className = "btn-danger-outline btn-small";
-            deactBtn.textContent = "Deactivate (staff left)";
-            deactBtn.onclick = function(){
-              showConfirm(
-                "Deactivate "+s.name,
-                s.name+" will immediately lose access to the Ward Board. Their name on historical records will show as inactive. This cannot be self-reversed.",
-                "Deactivate", "btn-danger-outline",
-                function(){
-                  window.firebaseAuth.deactivateStaff(s.uid, s.name).then(function(){
-                    showToast("✓ "+s.name+" deactivated");
-                    renderStaffMgmt();
-                  });
-                }
-              );
-            };
-            actions.appendChild(deactBtn);
-          } else {
-            var youLabel = document.createElement("span");
-            youLabel.style.cssText = "font-size:0.72rem;color:var(--ink-mute);";
-            youLabel.textContent = "← This is you";
-            actions.appendChild(youLabel);
-          }
-        } else if(s.status === "inactive" || s.status === "rejected"){
-          var reactivateBtn = document.createElement("button");
-          reactivateBtn.className = "btn-outline btn-small";
-          reactivateBtn.textContent = "Re-activate";
-          reactivateBtn.onclick = function(){
-            window.firebaseAuth.approveStaff(s.uid).then(function(){
-              showToast("✓ "+s.name+" re-activated");
-              renderStaffMgmt();
-            });
-          };
-          actions.appendChild(reactivateBtn);
-        }
-
-        if(actions.children.length) row.appendChild(actions);
-        container.appendChild(row);
-      });
-    }).catch(function(err){
-      container.innerHTML = '<div style="font-size:0.8rem;color:var(--red);">Error loading staff: '+escapeHtml(err.message||"")+'</div>';
-    });
-  }
+  /* renderStaffMgmt() — single definition above at line ~689.
+     This alias ensures openHodPanel() always uses the full version
+     with role assignment, name change requests, and deactivate. */
+  function renderStaffMgmt(){ loadStaffList(); }
 
   /* Watch for pending staff in real time — updates badge on Lead button */
   setTimeout(function(){
@@ -4192,7 +4096,7 @@
     // Show in a simple overlay
     var roleModal = document.createElement("div");
     roleModal.id = "roleAssignModal";
-    roleModal.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,0.6);z-index:9999;display:flex;align-items:center;justify-content:center;";
+    roleModal.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,0.65);z-index:600;display:flex;align-items:center;justify-content:center;";
     roleModal.innerHTML = '<div style="background:var(--card);border-radius:14px;padding:0;max-width:340px;width:calc(100% - 32px);box-shadow:0 20px 60px rgba(0,0,0,0.3);">' +
       '<div style="display:flex;align-items:center;justify-content:space-between;padding:14px 16px;border-bottom:1px solid var(--line);">' +
       '<strong style="font-size:0.95rem;">Assign role</strong>' +

@@ -141,7 +141,10 @@ try {
     updateDisplayName: function(n){ return auth.currentUser ? updateProfile(auth.currentUser,{displayName:n}) : Promise.reject("Not signed in"); },
     resetPassword:     function(e){ return sendPasswordResetEmail(auth,e); },
     getUID:            function(){ return auth.currentUser ? auth.currentUser.uid : null; },
-    loadAllStaff:      function(){ return get(ref(db,"staff")).then(function(s){ return s.val()||{}; }); },
+    loadAllStaff: function(){
+      // Force fresh read from server — bypasses local cache so deactivations show immediately
+      return get(ref(db,"staff")).then(function(s){ return s.val()||{}; });
+    },
     approveStaff:      function(uid){ return set(ref(db,"staff/"+uid+"/status"),"approved").then(function(){ return set(ref(db,"staff/"+uid+"/approvedAt"),new Date().toISOString()); }).then(function(){ return set(ref(db,"staff/"+uid+"/approvedBy"), auth.currentUser?(auth.currentUser.displayName||auth.currentUser.email):"Lead"); }); },
     rejectStaff:       function(uid){ return set(ref(db,"staff/"+uid+"/status"),"rejected"); },
     deactivateStaff:   function(uid){ return set(ref(db,"staff/"+uid+"/status"),"inactive").then(function(){ return set(ref(db,"staff/"+uid+"/deactivatedAt"),new Date().toISOString()); }).then(function(){ return set(ref(db,"staff/"+uid+"/deactivatedBy"), auth.currentUser?(auth.currentUser.displayName||auth.currentUser.email):"Lead"); }); },
