@@ -247,7 +247,8 @@
     renderHodBedCounts();
     renderHodConsultantList();
     renderLeadWardDeleteList();
-    renderStaffMgmt();
+    renderWhoAmI();
+    loadStaffList();
     renderHodHistWardFilter();
     renderHodHistory();
     ov.classList.add("show");
@@ -679,6 +680,65 @@
   /* ============================================================
      STAFF MANAGEMENT (Lead panel)
   ============================================================ */
+  /* ── Role definitions — must be before renderStaffMgmt ── */
+  var ROLE_DEFS = {
+    lead:       { label:"🔑 Dept Head / Lead", level:5, canAdmit:true,  canDischarge:true,  canEditAny:true,  canApprove:true,  canDeactivate:true,  canChangePin:true  },
+    unit_head:  { label:"🏢 Unit Head",        level:5, canAdmit:true,  canDischarge:true,  canEditAny:true,  canApprove:true,  canDeactivate:true,  canChangePin:true  },
+    consultant: { label:"👨‍⚕️ Consultant",       level:3, canAdmit:true,  canDischarge:true,  canEditAny:true,  canApprove:true,  canDeactivate:false, canChangePin:false },
+    senior:     { label:"🩻 Senior",           level:3, canAdmit:true,  canDischarge:true,  canEditAny:true,  canApprove:true,  canDeactivate:false, canChangePin:false },
+    staff:      { label:"👤 Staff",            level:1, canAdmit:true,  canDischarge:true,  canEditAny:false, canApprove:false, canDeactivate:false, canChangePin:false }
+  };
+  function getRoleDef(role){ return ROLE_DEFS[role] || ROLE_DEFS.staff; }
+  function getRoleLabel(role){ return getRoleDef(role).label; }
+  function canCurrentUserDo(action){ return !!(getRoleDef(localStorage.getItem("wb_my_role")||"staff")[action]); }
+
+  function renderWhoAmI(){
+    var card = document.getElementById("whoAmICard");
+    var list = document.getElementById("roleHierarchyList");
+    if(!card) return;
+
+    var myRole = localStorage.getItem("wb_my_role") || "staff";
+    var myName = getStaffName() || "Unknown";
+    var def    = getRoleDef(myRole);
+
+    // My card
+    card.innerHTML =
+      '<div style="font-size:1rem;font-weight:800;color:var(--ink);margin-bottom:4px;">' + escapeHtml(myName) + '</div>' +
+      '<div style="font-size:0.9rem;font-weight:600;color:var(--accent);margin-bottom:10px;">' + def.label + '</div>' +
+      '<div style="display:grid;grid-template-columns:1fr 1fr;gap:4px;">' +
+      _permBadge("Admit patients",    def.canAdmit) +
+      _permBadge("Discharge",         def.canDischarge) +
+      _permBadge("Edit any patient",  def.canEditAny) +
+      _permBadge("Approve staff",     def.canApprove) +
+      _permBadge("Remove staff",      def.canDeactivate) +
+      _permBadge("Change Lead PIN",   def.canChangePin) +
+      '</div>';
+
+    // Role hierarchy list
+    if(list){
+      var order = ["lead","unit_head","consultant","senior","staff"];
+      list.innerHTML = order.map(function(r){
+        var d = ROLE_DEFS[r];
+        var isMe = r === myRole;
+        var canAssign = def.level > d.level;
+        return '<div style="display:flex;align-items:center;gap:8px;padding:7px 10px;border-radius:8px;background:' +
+          (isMe ? "var(--accent-soft)" : "var(--paper)") + ';border:1px solid ' +
+          (isMe ? "var(--accent)" : "var(--line)") + ';">' +
+          '<span style="font-size:0.85rem;flex:1;font-weight:' + (isMe?"700":"500") + ';color:var(--ink);">' + d.label + '</span>' +
+          (isMe ? '<span style="font-size:0.65rem;font-weight:700;background:var(--accent);color:#fff;padding:2px 7px;border-radius:100px;">YOU</span>' : '') +
+          (canAssign ? '<span style="font-size:0.68rem;color:var(--accent);">← you can assign</span>' : '') +
+          '</div>';
+      }).join("");
+    }
+  }
+
+  function _permBadge(label, allowed){
+    return '<div style="font-size:0.72rem;padding:3px 6px;border-radius:5px;background:' +
+      (allowed ? "rgba(13,122,104,0.1)" : "rgba(0,0,0,0.04)") + ';color:' +
+      (allowed ? "var(--accent)" : "var(--ink-mute)") + ';">' +
+      (allowed ? "✓ " : "✗ ") + label + '</div>';
+  }
+
   var STATUS_LABELS = {
     pending:  { label:"⏳ Pending",   color:"var(--amber)",  bg:"var(--amber-soft)"  },
     approved: { label:"✓ Approved",  color:"var(--accent)",  bg:"var(--accent-soft)" },
@@ -787,8 +847,8 @@
                   showToast("✅ " + escapeHtml(name) + " removed — they will be signed out shortly");
                   hodLog("edit", "Staff access removed: " + name, "Admin");
                   saveState();
-                  // Delay reload to let Firebase write propagate
-                  setTimeout(function(){ loadStaffList(); }, 1000);
+                  // Delay reload to let Firebase write fully propagate
+                  setTimeout(function(){ loadStaffList(); }, 2000);
                 }).catch(function(e){
                   showToast("⚠️ Error: " + e.message);
                 });
@@ -946,10 +1006,7 @@
   }
 
   /* ── Staff management (Lead panel) ──────────────────────── */
-  /* renderStaffMgmt() — single definition above at line ~689.
-     This alias ensures openHodPanel() always uses the full version
-     with role assignment, name change requests, and deactivate. */
-  function renderStaffMgmt(){ loadStaffList(); }
+  /* renderStaffMgmt(data) is defined above at line ~689 and called by loadStaffList() */
 
   /* Watch for pending staff in real time — updates badge on Lead button */
   setTimeout(function(){
@@ -3878,25 +3935,7 @@
   }, 60000);
 
 
-  /* ============================================================
-     ROLE DEFINITIONS
-  ============================================================ */
-  var ROLE_DEFS = {
-    //                                           Admit   Discharge  EditAny  Approve  Deactivate  PIN
-    lead:       { label:"🔑 Dept Head / Lead",   level:5, canAdmit:true,  canDischarge:true,  canEditAny:true,  canApprove:true,  canDeactivate:true,  canChangePin:true  },
-    unit_head:  { label:"🏢 Unit Head",          level:5, canAdmit:true,  canDischarge:true,  canEditAny:true,  canApprove:true,  canDeactivate:true,  canChangePin:true  },
-    consultant: { label:"👨‍⚕️ Consultant",         level:3, canAdmit:true,  canDischarge:true,  canEditAny:true,  canApprove:true,  canDeactivate:false, canChangePin:false },
-    senior:     { label:"🩻 Senior",             level:3, canAdmit:true,  canDischarge:true,  canEditAny:true,  canApprove:true,  canDeactivate:false, canChangePin:false },
-    staff:      { label:"👤 Staff",              level:1, canAdmit:true,  canDischarge:true,  canEditAny:false, canApprove:false, canDeactivate:false, canChangePin:false }
-  };
-
-  function getRoleDef(role){ return ROLE_DEFS[role] || ROLE_DEFS.staff; }
-  function getRoleLabel(role){ return getRoleDef(role).label; }
-  function canCurrentUserDo(action){
-    var myRole = localStorage.getItem("wb_my_role") || "staff";
-    var def = getRoleDef(myRole);
-    return !!def[action];
-  }
+  /* ROLE_DEFS moved to top of file — see near line 680 */
 
   /* ── Auto-kick deactivated/rejected users ── */
   function startSessionWatch(uid){

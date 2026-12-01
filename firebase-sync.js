@@ -146,8 +146,25 @@ try {
       return get(ref(db,"staff")).then(function(s){ return s.val()||{}; });
     },
     approveStaff:      function(uid){ return set(ref(db,"staff/"+uid+"/status"),"approved").then(function(){ return set(ref(db,"staff/"+uid+"/approvedAt"),new Date().toISOString()); }).then(function(){ return set(ref(db,"staff/"+uid+"/approvedBy"), auth.currentUser?(auth.currentUser.displayName||auth.currentUser.email):"Lead"); }); },
-    rejectStaff:       function(uid){ return set(ref(db,"staff/"+uid+"/status"),"rejected"); },
-    deactivateStaff:   function(uid){ return set(ref(db,"staff/"+uid+"/status"),"inactive").then(function(){ return set(ref(db,"staff/"+uid+"/deactivatedAt"),new Date().toISOString()); }).then(function(){ return set(ref(db,"staff/"+uid+"/deactivatedBy"), auth.currentUser?(auth.currentUser.displayName||auth.currentUser.email):"Lead"); }); },
+    rejectStaff: function(uid){
+      return get(ref(db,"staff/"+uid)).then(function(snap){
+        var current = snap.val() || {};
+        current.status     = "rejected";
+        current.rejectedAt = new Date().toISOString();
+        current.rejectedBy = auth.currentUser ? (auth.currentUser.displayName||auth.currentUser.email) : "Lead";
+        return set(ref(db,"staff/"+uid), current);
+      });
+    },
+    deactivateStaff: function(uid){
+      // Read current record first, then write full updated record atomically
+      return get(ref(db,"staff/"+uid)).then(function(snap){
+        var current = snap.val() || {};
+        current.status       = "inactive";
+        current.deactivatedAt = new Date().toISOString();
+        current.deactivatedBy = auth.currentUser ? (auth.currentUser.displayName||auth.currentUser.email) : "Lead";
+        return set(ref(db,"staff/"+uid), current);
+      });
+    },
 
     // Get own status — used by auto-kick watcher
     getMyStatus: function(uid){
