@@ -843,16 +843,22 @@
               "Remove access",
               "btn-danger-outline",
               function(){
+                console.log("[Deactivate] Attempting to deactivate uid:", uid, "name:", name);
+                if(!window.firebaseAuth || !window.firebaseAuth.deactivateStaff){
+                  showToast("⚠️ Firebase not ready. Try refreshing.");
+                  return;
+                }
                 window.firebaseAuth.deactivateStaff(uid, name).then(function(){
-                  showToast("✅ " + escapeHtml(name) + " removed — they will be signed out shortly");
+                  console.log("[Deactivate] Success for uid:", uid);
+                  showToast("✅ " + escapeHtml(name) + " removed");
                   hodLog("edit", "Staff access removed: " + name, "Admin");
                   saveState();
-                  // Update list immediately
                   var container = document.getElementById("staffMgmtList");
                   if(container) container.innerHTML = '<div style="font-size:0.8rem;color:var(--ink-mute);padding:8px;">Updating list…</div>';
                   setTimeout(function(){ loadStaffList(); }, 800);
                 }).catch(function(e){
-                  showToast("⚠️ Error: " + e.message);
+                  console.error("[Deactivate] FAILED:", e.code, e.message, e);
+                  showToast("⚠️ Remove failed: " + (e.message || e.code || "Unknown error"));
                 });
               }
             );
