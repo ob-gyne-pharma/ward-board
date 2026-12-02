@@ -847,8 +847,10 @@
                   showToast("✅ " + escapeHtml(name) + " removed — they will be signed out shortly");
                   hodLog("edit", "Staff access removed: " + name, "Admin");
                   saveState();
-                  // Delay reload to let Firebase write fully propagate
-                  setTimeout(function(){ loadStaffList(); }, 2000);
+                  // Update list immediately
+                  var container = document.getElementById("staffMgmtList");
+                  if(container) container.innerHTML = '<div style="font-size:0.8rem;color:var(--ink-mute);padding:8px;">Updating list…</div>';
+                  setTimeout(function(){ loadStaffList(); }, 800);
                 }).catch(function(e){
                   showToast("⚠️ Error: " + e.message);
                 });
