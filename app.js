@@ -1525,8 +1525,9 @@
   document.getElementById("closeConfirm").onclick  = closeConfirmModal;
   document.getElementById("cancelConfirm").onclick = closeConfirmModal;
   var _safeEl24 = document.getElementById("okConfirm"); if(_safeEl24) _safeEl24.onclick = function(){
+    var cb = _confirmCallback; // save before closeConfirmModal nulls it
     closeConfirmModal();
-    if(_confirmCallback) _confirmCallback();
+    if(cb) cb();
   };
 
   /* Notification info modal (replaces alert) */
