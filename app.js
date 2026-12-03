@@ -788,20 +788,24 @@
 
       var statusBadge = '<span style="font-size:0.65rem;font-weight:700;padding:2px 7px;border-radius:20px;background:'+st.bg+';color:'+st.color+';">'+st.label+'</span>';
 
-      var btns = '<div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap;">';
+      // Role selector (shown for pending AND approved)
+      var roleOptions = Object.keys(ROLE_DEFS).map(function(r){
+        return '<option value="'+r+'"'+(r===(s.role||"staff")?" selected":"")+'>'+ROLE_DEFS[r].label+'</option>';
+      }).join("");
+      var roleSelect = '<select class="staff-role-select" data-uid="'+escapeHtml(s.uid)+'" data-name="'+escapeHtml(s.name||"")+'" style="font-size:0.78rem;padding:5px 8px;border-radius:6px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer;font-family:inherit;max-width:160px;">'+roleOptions+'</select>';
+
+      var btns = '<div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap;align-items:center;">';
       if(s.status === "pending"){
+        btns += roleSelect;
         btns += '<button class="btn-primary btn-small" data-action="approve" data-uid="'+escapeHtml(s.uid)+'">✓ Approve</button>';
         btns += '<button class="btn-danger-outline btn-small" data-action="reject" data-uid="'+escapeHtml(s.uid)+'">✕ Reject</button>';
       } else if(s.status === "approved"){
-        // Inline role selector
-        var roleOptions = Object.keys(ROLE_DEFS).map(function(r){
-          return '<option value="'+r+'"'+(r===(s.role||"staff")?" selected":"")+'>'+ROLE_DEFS[r].label+'</option>';
-        }).join("");
-        btns += '<select class="staff-role-select" data-uid="'+escapeHtml(s.uid)+'" data-name="'+escapeHtml(s.name||"")+'" style="font-size:0.78rem;padding:4px 8px;border-radius:6px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer;font-family:inherit;">'+roleOptions+'</select>';
+        btns += roleSelect;
         btns += '<button class="btn-danger-outline btn-small" data-action="deactivate" data-uid="'+escapeHtml(s.uid)+'" data-name="'+escapeHtml(s.name||"")+'">Remove</button>';
         if(ncReq) btns += '<button class="btn-outline btn-small" data-action="approveNameChange" data-uid="'+escapeHtml(s.uid)+'" data-name="'+escapeHtml((s.nameChangeRequest||{}).requested||"")+'">✓ Name</button>';
       } else if(s.status === "inactive" || s.status === "rejected"){
         btns += '<button class="btn-outline btn-small" data-action="reactivate" data-uid="'+escapeHtml(s.uid)+'">↺ Reactivate</button>';
+        btns += '<button class="btn-danger-outline btn-small" data-action="deleteStaff" data-uid="'+escapeHtml(s.uid)+'" data-name="'+escapeHtml(s.name||"")+'">🗑 Delete</button>';
       }
       btns += '</div>';
 
@@ -821,11 +825,15 @@
 
           if(action === "approve"){
             btn.textContent = "Approving…"; btn.disabled = true;
+            // Read selected role from the dropdown in the same row
+            var roleDropdown = btn.closest("div").querySelector(".staff-role-select");
+            var selectedRole = roleDropdown ? roleDropdown.value : "staff";
             window.firebaseAuth.approveStaff(uid).then(function(){
-              showToast("✓ "+escapeHtml(s.name)+" approved — now assign their role");
-              // Immediately open role assignment
-              if(window.assignStaffRole) window.assignStaffRole(uid, s.name||name, "staff");
-              setTimeout(function(){ loadStaffList(); }, 1500);
+              return window.firebaseAuth.setStaffRole(uid, selectedRole);
+            }).then(function(){
+              showToast("✅ " + escapeHtml(s.name||name) + " approved as " + getRoleLabel(selectedRole));
+              hodLog("approve", "Approved: " + (s.name||name) + " as " + getRoleLabel(selectedRole), "Staff");
+              setTimeout(function(){ loadStaffList(); }, 800);
             }).catch(function(e){ showToast("Error: "+e.message); btn.disabled=false; });
 
           } else if(action === "reject"){
@@ -865,8 +873,17 @@
 
           } else if(action === "reactivate"){
             window.firebaseAuth.approveStaff(uid).then(function(){
-              showToast("✓ "+escapeHtml(s.name)+" reactivated");
-              loadStaffList();
+              showToast("✓ "+escapeHtml(s.name||name)+" reactivated");
+              setTimeout(function(){ loadStaffList(); }, 800);
+            });
+
+          } else if(action === "deleteStaff"){
+            showConfirm("Delete permanently", "Completely remove "+name+" from the system? Cannot be undone.", "Delete", "btn-danger-outline", function(){
+              window.firebaseAuth.removeStaffRecord(uid).then(function(){
+                showToast("🗑 "+escapeHtml(name)+" deleted");
+                hodLog("delete","Staff deleted: "+name,"Staff");
+                setTimeout(function(){ loadStaffList(); }, 800);
+              }).catch(function(e){ showToast("Error: "+e.message); });
             });
 
           } else if(action === "assignRole"){
