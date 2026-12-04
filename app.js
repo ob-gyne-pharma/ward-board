@@ -248,6 +248,7 @@
     renderHodConsultantList();
     renderLeadWardDeleteList();
     renderWhoAmI();
+    autoDeleteInactiveStaff();
     loadStaffList();
     renderHodHistWardFilter();
     renderHodHistory();
@@ -692,6 +693,26 @@
   function getRoleLabel(role){ return getRoleDef(role).label; }
   function canCurrentUserDo(action){ return !!(getRoleDef(localStorage.getItem("wb_my_role")||"staff")[action]); }
 
+  /* Auto-delete inactive staff after 24 hours */
+  function autoDeleteInactiveStaff(){
+    if(!window.firebaseAuth || !window.firebaseAuth.loadAllStaff) return;
+    var cutoff = Date.now() - (24 * 60 * 60 * 1000); // 24 hours ago
+    window.firebaseAuth.loadAllStaff().then(function(allStaff){
+      Object.values(allStaff).forEach(function(s){
+        if(s.status === "inactive" && s.deactivatedAt){
+          var deactivatedTime = new Date(s.deactivatedAt).getTime();
+          if(deactivatedTime < cutoff && s.uid){
+            // Auto-delete
+            window.firebaseAuth.removeStaffRecord(s.uid).then(function(){
+              console.log("[Auto-delete] Removed inactive staff:", s.name, s.uid);
+              hodLog("auto-delete", "Auto-deleted after 24h: " + (s.name||s.uid), "Staff");
+            }).catch(function(){});
+          }
+        }
+      });
+    }).catch(function(){});
+  }
+
   function renderWhoAmI(){
     var card = document.getElementById("whoAmICard");
     var list = document.getElementById("roleHierarchyList");
@@ -878,13 +899,29 @@
             });
 
           } else if(action === "deleteStaff"){
-            showConfirm("Delete permanently", "Completely remove "+name+" from the system? Cannot be undone.", "Delete", "btn-danger-outline", function(){
-              window.firebaseAuth.removeStaffRecord(uid).then(function(){
-                showToast("🗑 "+escapeHtml(name)+" deleted");
-                hodLog("delete","Staff deleted: "+name,"Staff");
-                setTimeout(function(){ loadStaffList(); }, 800);
-              }).catch(function(e){ showToast("Error: "+e.message); });
-            });
+            // Double confirmation — first warning
+            showConfirm(
+              "⚠️ Delete permanently",
+              "This will completely remove " + name + " from the system. Their name will remain in patient history but they cannot be recovered. Are you sure?",
+              "Yes, delete permanently",
+              "btn-danger-outline",
+              function(){
+                // Second confirmation
+                showConfirm(
+                  "Final confirmation",
+                  "Last chance — permanently delete " + name + "? This cannot be undone.",
+                  "Delete now",
+                  "btn-danger-outline",
+                  function(){
+                    window.firebaseAuth.removeStaffRecord(uid).then(function(){
+                      showToast("🗑 " + escapeHtml(name) + " permanently deleted");
+                      hodLog("delete", "Staff permanently deleted: " + name, "Staff");
+                      setTimeout(function(){ loadStaffList(); }, 800);
+                    }).catch(function(e){ showToast("Error: " + e.message); });
+                  }
+                );
+              }
+            );
 
           } else if(action === "assignRole"){
             var currentRole = btn.dataset.role || "staff";
