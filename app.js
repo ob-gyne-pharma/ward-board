@@ -825,8 +825,8 @@
         btns += '<button class="btn-danger-outline btn-small" data-action="deactivate" data-uid="'+escapeHtml(s.uid)+'" data-name="'+escapeHtml(s.name||"")+'">Remove</button>';
         if(ncReq) btns += '<button class="btn-outline btn-small" data-action="approveNameChange" data-uid="'+escapeHtml(s.uid)+'" data-name="'+escapeHtml((s.nameChangeRequest||{}).requested||"")+'">✓ Name</button>';
       } else if(s.status === "inactive" || s.status === "rejected"){
+        btns += '<button class="btn-danger-outline btn-small" data-action="deleteStaff" data-uid="'+escapeHtml(s.uid)+'" data-name="'+escapeHtml(s.name||"")+'">🗑 Delete permanently</button>';
         btns += '<button class="btn-outline btn-small" data-action="reactivate" data-uid="'+escapeHtml(s.uid)+'">↺ Reactivate</button>';
-        btns += '<button class="btn-danger-outline btn-small" data-action="deleteStaff" data-uid="'+escapeHtml(s.uid)+'" data-name="'+escapeHtml(s.name||"")+'">🗑 Delete</button>';
       }
       btns += '</div>';
 
