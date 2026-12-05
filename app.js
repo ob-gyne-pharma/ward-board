@@ -683,15 +683,79 @@
   ============================================================ */
   /* ── Role definitions — must be before renderStaffMgmt ── */
   var ROLE_DEFS = {
-    lead:       { label:"🔑 Dept Head / Lead", level:5, canAdmit:true,  canDischarge:true,  canEditAny:true,  canApprove:true,  canDeactivate:true,  canChangePin:true  },
-    unit_head:  { label:"🏢 Unit Head",        level:5, canAdmit:true,  canDischarge:true,  canEditAny:true,  canApprove:true,  canDeactivate:true,  canChangePin:true  },
-    consultant: { label:"👨‍⚕️ Consultant",       level:3, canAdmit:true,  canDischarge:true,  canEditAny:true,  canApprove:true,  canDeactivate:false, canChangePin:false },
-    senior:     { label:"🩻 Senior",           level:3, canAdmit:true,  canDischarge:true,  canEditAny:true,  canApprove:true,  canDeactivate:false, canChangePin:false },
-    staff:      { label:"👤 Staff",            level:1, canAdmit:true,  canDischarge:true,  canEditAny:false, canApprove:false, canDeactivate:false, canChangePin:false }
+    lead: {
+      label:"🔑 Dept Head / Lead", level:5,
+      canAdmit:true, canDischarge:true, canEditAny:true, canApprove:true, canDeactivate:true, canChangePin:true,
+      desc:"Full authority over the department. Manages all staff, wards, and clinical decisions. Signs off handovers. Changes the Lead PIN. Approves and removes all staff.",
+      can:["Admit & discharge patients","Edit any patient record","Approve & reject staff","Remove staff access","Assign roles to staff","Sign off handovers","Change Lead PIN","Access all wards","View statistics & audit log","Export backup"],
+      cannot:["Nothing — full access"]
+    },
+    unit_head: {
+      label:"🏢 Unit Head", level:5,
+      canAdmit:true, canDischarge:true, canEditAny:true, canApprove:true, canDeactivate:true, canChangePin:true,
+      desc:"Manages a specific ward or unit. Same clinical authority as Dept Head within their unit. Can approve staff and manage ward operations.",
+      can:["Admit & discharge patients","Edit any patient record","Approve staff in their unit","Remove staff access","Assign roles","Sign off handovers","Access all wards","Change Lead PIN"],
+      cannot:["Nothing — same as Dept Head"]
+    },
+    consultant: {
+      label:"👨‍⚕️ Consultant", level:3,
+      canAdmit:true, canDischarge:true, canEditAny:true, canApprove:true, canDeactivate:false, canChangePin:false,
+      desc:"Senior clinical staff. Full clinical write access across all patients. Can approve junior staff but cannot remove anyone or change the PIN.",
+      can:["Admit & discharge patients","Edit any patient record","Update acuity & flags","Approve pending staff","View all wards","Generate handover"],
+      cannot:["Remove staff access","Change Lead PIN","Delete staff records"]
+    },
+    senior: {
+      label:"🩻 Senior", level:3,
+      canAdmit:true, canDischarge:true, canEditAny:true, canApprove:true, canDeactivate:false, canChangePin:false,
+      desc:"Senior Registrar or Senior Nurse. Full clinical access to admit, discharge and edit patients. Can approve junior staff registrations.",
+      can:["Admit & discharge patients","Edit any patient record","Update acuity & flags","Approve pending staff","Add clinical notes"],
+      cannot:["Remove staff access","Change Lead PIN","Delete staff records"]
+    },
+    staff: {
+      label:"👤 Staff", level:1,
+      canAdmit:true, canDischarge:true, canEditAny:false, canApprove:false, canDeactivate:false, canChangePin:false,
+      desc:"House Officer, Nurse, or Midwife. Can admit and discharge patients. Cannot edit existing patient records or manage other staff.",
+      can:["Admit new patients","Discharge patients","View all patients on the board","Add notes to their own patients"],
+      cannot:["Edit existing patient records","Change acuity or flags on existing patients","Approve or manage staff","Access Lead Panel","Change PIN"]
+    }
   };
   function getRoleDef(role){ return ROLE_DEFS[role] || ROLE_DEFS.staff; }
   function getRoleLabel(role){ return getRoleDef(role).label; }
   function canCurrentUserDo(action){ return !!(getRoleDef(localStorage.getItem("wb_my_role")||"staff")[action]); }
+
+  window.showRoleInfo = function(role) {
+    var d = getRoleDef(role);
+    if(!d) return;
+    var existing = document.getElementById("roleInfoModal");
+    if(existing) existing.remove();
+
+    var modal = document.createElement("div");
+    modal.id = "roleInfoModal";
+    modal.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,0.65);z-index:600;display:flex;align-items:center;justify-content:center;padding:16px;";
+    modal.innerHTML =
+      '<div style="background:var(--card);border-radius:14px;width:100%;max-width:420px;max-height:80vh;overflow-y:auto;box-shadow:0 20px 60px rgba(0,0,0,0.3);">' +
+        '<div style="display:flex;align-items:center;justify-content:space-between;padding:16px 18px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--card);">' +
+          '<div>' +
+            '<div style="font-size:1.1rem;font-weight:800;color:var(--ink);">' + d.label + '</div>' +
+          '</div>' +
+          '<button onclick="document.getElementById(\'roleInfoModal\').remove()" style="background:none;border:none;font-size:1.3rem;cursor:pointer;color:var(--ink-soft);padding:4px 8px;">✕</button>' +
+        '</div>' +
+        '<div style="padding:16px 18px;">' +
+          '<p style="font-size:0.85rem;color:var(--ink-soft);line-height:1.6;margin-bottom:16px;">' + escapeHtml(d.desc) + '</p>' +
+          '<div style="font-size:0.72rem;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:var(--accent);margin-bottom:8px;">✅ Can do</div>' +
+          '<ul style="list-style:none;padding:0;margin:0 0 16px;display:flex;flex-direction:column;gap:6px;">' +
+            d.can.map(function(c){ return '<li style="font-size:0.83rem;color:var(--ink);display:flex;gap:8px;"><span style="color:var(--accent);flex-shrink:0;">✓</span>' + escapeHtml(c) + '</li>'; }).join("") +
+          '</ul>' +
+          '<div style="font-size:0.72rem;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:var(--red);margin-bottom:8px;">✗ Cannot do</div>' +
+          '<ul style="list-style:none;padding:0;margin:0;display:flex;flex-direction:column;gap:6px;">' +
+            d.cannot.map(function(c){ return '<li style="font-size:0.83rem;color:var(--ink-soft);display:flex;gap:8px;"><span style="color:var(--red);flex-shrink:0;">✗</span>' + escapeHtml(c) + '</li>'; }).join("") +
+          '</ul>' +
+        '</div>' +
+      '</div>';
+
+    modal.onclick = function(e){ if(e.target === modal) modal.remove(); };
+    document.body.appendChild(modal);
+  };
 
   /* Auto-delete inactive staff after 24 hours */
   function autoDeleteInactiveStaff(){
@@ -748,6 +812,7 @@
           '<span style="font-size:0.85rem;flex:1;font-weight:' + (isMe?"700":"500") + ';color:var(--ink);">' + d.label + '</span>' +
           (isMe ? '<span style="font-size:0.65rem;font-weight:700;background:var(--accent);color:#fff;padding:2px 7px;border-radius:100px;">YOU</span>' : '') +
           (canAssign ? '<span style="font-size:0.68rem;color:var(--accent);">← you can assign</span>' : '') +
+          '<button onclick="window.showRoleInfo(\''+r+'\')" style="background:none;border:1px solid var(--line);border-radius:100px;color:var(--ink-mute);font-size:0.65rem;padding:1px 7px;cursor:pointer;margin-left:auto;">ℹ️</button>' +
           '</div>';
       }).join("");
     }
@@ -795,13 +860,17 @@
       var row = document.createElement("div");
       row.style.cssText = "border:1px solid var(--line);border-radius:var(--r-md);padding:10px 12px;";
 
-      var roleLabel = getRoleLabel ? getRoleLabel(s.role||"staff") : (s.role||"staff");
+      var sRole = s.role || "staff";
+      var roleLabel = getRoleLabel ? getRoleLabel(sRole) : sRole;
       var ncReq = s.nameChangeRequest && s.nameChangeRequest.status === "pending";
       var nameHtml = '<div style="font-weight:600;font-size:0.86rem;">'+escapeHtml(s.name||"Unknown")+
         (s.status==="inactive"?' <span style="font-size:0.68rem;color:var(--red);font-weight:400;">(inactive)</span>':'')+
         '</div>'+
         '<div style="font-size:0.72rem;color:var(--ink-mute);">'+escapeHtml(s.email||"")+'</div>'+
-        '<div style="font-size:0.72rem;color:var(--accent);margin-top:2px;">'+escapeHtml(roleLabel)+'</div>'+
+        '<div style="font-size:0.72rem;color:var(--accent);margin-top:2px;display:flex;align-items:center;gap:6px;">'+
+          escapeHtml(roleLabel)+
+          '<button onclick="window.showRoleInfo(\''+sRole+'\')" style="background:none;border:1px solid var(--accent);border-radius:100px;color:var(--accent);font-size:0.6rem;padding:0px 5px;cursor:pointer;line-height:1.6;">ℹ️ duties</button>'+
+        '</div>'+
         (ncReq?'<div style="font-size:0.68rem;color:var(--amber);margin-top:2px;">⏳ Name change request: "'+escapeHtml(s.nameChangeRequest.requested)+'"</div>':'')+
         (s.requestedAt?'<div style="font-size:0.68rem;color:var(--ink-mute);">Registered: '+fmtDateShort(s.requestedAt)+'</div>':'')+
         (s.approvedBy?'<div style="font-size:0.68rem;color:var(--accent);">Approved by: '+escapeHtml(s.approvedBy)+'</div>':'')+
