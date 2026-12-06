@@ -134,6 +134,38 @@
     return weeks + "+" + days + " weeks";
   }
 
+  /* Calculate gestation string directly from LMP — more accurate than EDD back-calc */
+  function calcGestationFromLMP(lmpStr){
+    if(!lmpStr) return "";
+    var lmp = new Date(lmpStr);
+    if(isNaN(lmp.getTime())) return "";
+    var today = new Date();
+    today.setHours(0,0,0,0);
+    var daysPregnant = Math.floor((today - lmp) / 86400000);
+    if(daysPregnant < 0 || daysPregnant > 300) return "";
+    var weeks = Math.floor(daysPregnant / 7);
+    var days  = daysPregnant % 7;
+    return weeks + "+" + days + " weeks";
+  }
+
+  /* Calculate EDD (YYYY-MM-DD) from LMP using Naegele's rule: LMP + 280 days */
+  function calcEDDfromLMP(lmpStr){
+    if(!lmpStr) return "";
+    var lmp = new Date(lmpStr);
+    if(isNaN(lmp.getTime())) return "";
+    var edd = new Date(lmp.getTime() + 280 * 86400000);
+    // Return as YYYY-MM-DD for <input type="date">
+    return edd.toISOString().slice(0, 10);
+  }
+
+  /* Format EDD as human-readable — e.g. "14 Mar 2025" */
+  function formatEDD(eddStr){
+    if(!eddStr) return "";
+    var d = new Date(eddStr);
+    if(isNaN(d.getTime())) return "";
+    return d.toLocaleDateString([], {day:"2-digit", month:"short", year:"numeric"});
+  }
+
   /* Length of stay string from admission ISO timestamp */
   function calcLengthOfStay(admittedIso){
     if(!admittedIso) return "";
@@ -2167,10 +2199,24 @@
     html += '<div class="field compact-show"><label>Diagnosis</label><div class="value">'+(patient.diagnosis?escapeHtml(patient.diagnosis):'<span class="empty-val">Not recorded</span>')+'</div></div>';
 
     // EDD + Gestation for antenatal patients
-    if(patient.type === "antenatal" && (patient.gestation || patient.edd)){
+    // Gestation recalculates live from LMP every render (accurate to today)
+    if(patient.type === "antenatal" && (patient.lmp || patient.gestation || patient.edd)){
       var gestParts = [];
-      var gestDisplay = patient.gestation || calcGestationFromEDD(patient.edd);
-      if(gestDisplay) gestParts.push(escapeHtml(gestDisplay));
+      // Priority: live-calc from LMP > stored gestation string > back-calc from EDD
+      var liveGA = patient.lmp ? calcGestationFromLMP(patient.lmp) : "";
+      var gestDisplay = liveGA || patient.gestation || calcGestationFromEDD(patient.edd);
+      if(gestDisplay){
+        // Bold if ≥37 weeks (term) or <28 weeks (extreme preterm)
+        var gWeeks = parseInt(gestDisplay);
+        var gestStyle = (gWeeks >= 37 || gWeeks < 28) ? "font-weight:700;" : "";
+        gestParts.push('<span style="'+gestStyle+'">'+escapeHtml(gestDisplay)+'</span>');
+      }
+      if(patient.lmp){
+        var lmpD = new Date(patient.lmp);
+        if(!isNaN(lmpD.getTime())){
+          gestParts.push('LMP: '+lmpD.toLocaleDateString([],{day:'2-digit',month:'short',year:'numeric'}));
+        }
+      }
       if(patient.edd){
         var eddD = new Date(patient.edd);
         if(!isNaN(eddD.getTime())){
@@ -2180,7 +2226,7 @@
           gestParts.push('EDD: <strong>'+eddStr+'</strong>'+daysLabel);
         }
       }
-      html += '<div class="field"><label>Gestation / EDD</label><div class="value" style="font-size:0.82rem;">'+gestParts.join(' &nbsp;·&nbsp; ')+'</div></div>';
+      html += '<div class="field"><label>Gestation / LMP / EDD</label><div class="value" style="font-size:0.82rem;">'+gestParts.join(' &nbsp;·&nbsp; ')+'</div></div>';
     }
 
     html += '<div class="field"><label>Current situation</label><div class="value">'+(displaySituation?escapeHtml(displaySituation):'<span class="empty-val">Not recorded</span>')+'</div></div>';
@@ -2427,18 +2473,61 @@
     updateReviewPreview("f_nextReview","f_nextReviewDay","f_reviewPreview");
     setVal("f_gestation", patient ? patient.gestation : "");
     setVal("f_indication", patient ? patient.indication : "");
-    // EDD — stored as YYYY-MM-DD
-    var eddEl = document.getElementById("f_edd");
+
+    // ── LMP field — wired first so its onchange can populate EDD + gestation ──
+    var lmpEl  = document.getElementById("f_lmp");
+    var eddEl  = document.getElementById("f_edd");
+    var gestEl = document.getElementById("f_gestation");
+    var lmpPrev = document.getElementById("f_lmp_preview");
+    var eddPrev = document.getElementById("f_edd_preview");
+
+    function updateFromLMP(){
+      var lmpVal = lmpEl ? lmpEl.value : "";
+      if(!lmpVal) return;
+      var ga  = calcGestationFromLMP(lmpVal);
+      var edd = calcEDDfromLMP(lmpVal);
+      // Auto-fill gestation if blank or previously auto-filled
+      if(ga && gestEl && (!gestEl.value || gestEl.dataset.autoFilled === "1")){
+        gestEl.value = ga;
+        gestEl.dataset.autoFilled = "1";
+      }
+      // Auto-fill EDD if blank
+      if(edd && eddEl && !eddEl.value){
+        eddEl.value = edd;
+        if(eddPrev) eddPrev.textContent = "→ EDD: " + formatEDD(edd);
+      }
+      if(lmpPrev) lmpPrev.textContent = ga ? "→ Gestation: " + ga : "⚠️ Date out of range";
+    }
+
+    if(lmpEl){
+      lmpEl.value = patient && patient.lmp ? patient.lmp : "";
+      lmpEl.onchange = updateFromLMP;
+      // If patient already has LMP, show the preview on load
+      if(lmpEl.value) updateFromLMP();
+    }
+
+    // ── EDD — stored as YYYY-MM-DD ──
     if(eddEl){
       eddEl.value = patient && patient.edd ? patient.edd : "";
       eddEl.onchange = function(){
         var calc = calcGestationFromEDD(eddEl.value);
-        var gestEl = document.getElementById("f_gestation");
-        if(calc && gestEl && !gestEl.value) gestEl.value = calc;
-        // Show preview
-        var prev = document.getElementById("f_edd_preview");
-        if(prev) prev.textContent = calc ? "→ Gestation: " + calc : "";
+        // Only auto-fill gestation from EDD if LMP wasn't set
+        var lmpSet = lmpEl && lmpEl.value;
+        if(calc && gestEl && !lmpSet && (!gestEl.value || gestEl.dataset.autoFilled === "1")){
+          gestEl.value = calc;
+          gestEl.dataset.autoFilled = "1";
+        }
+        if(eddPrev) eddPrev.textContent = calc ? "→ Gestation: " + calc : "";
       };
+      // Show EDD preview on load
+      if(eddEl.value && eddPrev){
+        eddPrev.textContent = "→ EDD: " + formatEDD(eddEl.value);
+      }
+    }
+
+    // Clear auto-fill flag when user manually edits gestation
+    if(gestEl){
+      gestEl.addEventListener("input", function(){ gestEl.dataset.autoFilled = ""; }, {once: false});
     }
     setVal("f_fetal", patient ? patient.fetal : "");
     setVal("f_modeDelivery",   patient ? patient.modeDelivery   : "");
@@ -2531,6 +2620,7 @@
         situation: getVal("f_situation"),
         plan: getVal("f_plan"),
         nextReview: buildReviewISO(getVal("f_nextReview"), document.getElementById("f_nextReviewDay").value),
+        lmp:      (document.getElementById("f_lmp") ||{}).value || "",
         gestation: getVal("f_gestation"),
         edd: (document.getElementById("f_edd")||{}).value || "",
         indication: getVal("f_indication"),
@@ -3116,7 +3206,12 @@
       row("Patient type", TYPE_LABEL[patient.type] || patient.type) +
       row("Unit / consultant", patient.unit) +
       row("Diagnosis / indication", patient.diagnosis) +
-      (patient.type==="antenatal" ? row("Gestation", patient.gestation) + row("Indication", patient.indication) + row("Fetal monitoring", patient.fetal) : "") +
+      (patient.type==="antenatal" ?
+        row("Gestation at admission", (patient.lmp ? calcGestationFromLMP(patient.lmp) : "") || patient.gestation || "") +
+        row("LMP", patient.lmp ? new Date(patient.lmp).toLocaleDateString([],{day:"2-digit",month:"short",year:"numeric"}) : "") +
+        row("EDD", patient.edd ? new Date(patient.edd).toLocaleDateString([],{day:"2-digit",month:"short",year:"numeric"}) : "") +
+        row("Indication", patient.indication) +
+        row("Fetal monitoring", patient.fetal) : "") +
       (patient.type==="postnatal" ?
         row("Mode of delivery", patient.modeDelivery) +
         row("Day post-delivery", patient.dayPostDelivery) +
@@ -3959,7 +4054,10 @@
         r("Type", TYPE_LABEL[p.type]||p.type)+
         r("Diagnosis", p.diagnosis)+
         r("Consultant", p.unit)+
-        (p.type==="antenatal" ? r("Gestation / EDD", (p.gestation||"")+(p.edd?" · EDD: "+new Date(p.edd).toLocaleDateString([],{day:"2-digit",month:"short",year:"numeric"}):"")) : "")+
+        (p.type==="antenatal" ? r("Gestation / LMP / EDD",
+          ((p.lmp ? calcGestationFromLMP(p.lmp) : "") || p.gestation || "") +
+          (p.lmp ? " · LMP: "+new Date(p.lmp).toLocaleDateString([],{day:"2-digit",month:"short",year:"numeric"}) : "") +
+          (p.edd ? " · EDD: "+new Date(p.edd).toLocaleDateString([],{day:"2-digit",month:"short",year:"numeric"}) : "")) : "")+
         (p.type==="postnatal" ? r("Mode / Day", (p.modeDelivery||"")+(p.dayPostDelivery?" · "+p.dayPostDelivery:"")) : "")+
         (p.type==="gynae" ? r("Procedure", p.procedure) : "")+
         r("Situation", situation)+

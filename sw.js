@@ -7,7 +7,7 @@
 
 // v3.5 — bug-fix release (concurrent-write safety, labs unification,
 //         notification nudge, _prevUrgentKeys seed, favicon)
-const CACHE_NAME = 'ward-board-v3.5.1';
+const CACHE_NAME = 'ward-board-v3.5.2';
 const STATIC_ASSETS = [
   './',
   './index.html',

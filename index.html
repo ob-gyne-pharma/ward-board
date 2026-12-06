@@ -266,7 +266,8 @@
 
       <div class="form-field">
         <label>Diagnosis / reason for admission</label>
-        <input type="text" id="f_diagnosis" placeholder="Type or select…" list="diagnosisList" autocomplete="off" style="width:100%;">
+        <input type="text" id="f_diagnosis" placeholder="Type freely — e.g. G2P1 · 38 weeks · elective LSCS" list="diagnosisList" autocomplete="off" style="width:100%;">
+        <div style="font-size:0.72rem;color:var(--ink-mute);margin-top:3px;">Type anything — suggestions appear as you type</div>
       </div>
       <div class="form-field">
         <label>Current situation</label>
@@ -276,12 +277,19 @@
       <div id="fieldsAntenatal" style="display:none;">
         <div class="section-divider">Antenatal details</div>
         <div class="form-row" style="margin-top:10px;">
-          <div class="form-field"><label>Gestation</label><input type="text" id="f_gestation" placeholder="e.g. 34+2 weeks"></div>
+          <div class="form-field">
+            <label>LMP (Last Menstrual Period)</label>
+            <input type="date" id="f_lmp">
+            <div id="f_lmp_preview" style="font-size:0.72rem;color:var(--accent);font-weight:600;margin-top:3px;"></div>
+          </div>
           <div class="form-field">
             <label>EDD (Expected Delivery Date)</label>
             <input type="date" id="f_edd">
             <div id="f_edd_preview" style="font-size:0.72rem;color:var(--accent);font-weight:600;margin-top:3px;"></div>
           </div>
+        </div>
+        <div class="form-row">
+          <div class="form-field"><label>Gestation at admission</label><input type="text" id="f_gestation" placeholder="e.g. 34+2 weeks — auto-filled from LMP"></div>
         </div>
         <div class="form-row">
           <div class="form-field"><label>Indication</label><input type="text" id="f_indication" placeholder="e.g. reduced movements"></div>
