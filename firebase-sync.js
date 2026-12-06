@@ -1,5 +1,11 @@
-/* Ward Board — firebase-sync.js — v2.1
+/* Ward Board — firebase-sync.js — v3.5
    Firebase Auth (email/password + Google) + Approval system + FCM
+   Changes:
+   - save() uses update() per-ward map instead of set() full overwrite
+   - reactivateStaff(): dedicated method clears deactivatedAt/By fields
+   - resolveBoardPath(): multi-org path resolver (hospitalId + deptId)
+   - startDatabaseSync() accepts staffData for path resolution
+   - FCM VAPID key: step-by-step comment added
 */
 import { initializeApp }
   from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
@@ -14,7 +20,16 @@ import {
 import { getMessaging, getToken, onMessage }
   from "https://www.gstatic.com/firebasejs/10.12.0/firebase-messaging.js";
 
-const FCM_VAPID_KEY = ""; // ← paste VAPID key here after generating in Firebase console
+// ─────────────────────────────────────────────────────────────────────────────
+// FCM VAPID key — required for push notifications to work on other devices.
+// Steps to fill this in:
+//   1. Firebase Console → Project Settings → Cloud Messaging tab
+//   2. Scroll to "Web Push certificates" → Generate key pair (if not done)
+//   3. Copy the Key pair value and paste it below.
+// Without this key, in-tab urgent alert sounds and toasts still work, but
+// background push notifications to other devices will not.
+// ─────────────────────────────────────────────────────────────────────────────
+const FCM_VAPID_KEY = ""; // ← PASTE VAPID KEY HERE
 
 const firebaseConfig = {
   apiKey:            "AIzaSyC7RoEpdCWOYfxnKyTykmhVV9xgnbeH3bE",
@@ -53,7 +68,7 @@ try {
       const data = snap.val();
       if(data && data.status === "approved"){
         if(window.onAuthReady) window.onAuthReady(user, data);
-        startDatabaseSync(db, user);
+        startDatabaseSync(db, user, data);
       } else if(data && data.status === "rejected"){
         signOut(auth);
         if(window.showLoginModal) window.showLoginModal();
@@ -79,7 +94,7 @@ try {
             if(d && d.status === "approved"){
               clearInterval(poll);
               if(window.onAuthReady) window.onAuthReady(user, d);
-              startDatabaseSync(db, user);
+              startDatabaseSync(db, user, d);
             } else if(d && (d.status === "rejected" || d.status === "inactive")){
               clearInterval(poll);
               signOut(auth);
@@ -96,18 +111,60 @@ try {
     });
   }
 
+  /* ── Database path resolver ──────────────────────────────────
+     Current:  wardBoardState/v3  (single-org legacy path)
+     Future:   hospitals/{hospitalId}/depts/{deptId}/boardState
+     The resolver reads hospitalId and deptId from the staff record.
+     If either is missing it falls back to the legacy path so existing
+     deployments keep working without any data migration.
+  ──────────────────────────────────────────────────────────── */
+  function resolveBoardPath(staffData){
+    var hid = (staffData && staffData.hospitalId) || "";
+    var did = (staffData && staffData.deptId)     || "";
+    if(hid && did){
+      return "hospitals/" + hid + "/depts/" + did + "/boardState";
+    }
+    return "wardBoardState/v3"; // legacy fallback
+  }
+
   /* ── Database sync ───────────────────────────────────────── */
-  function startDatabaseSync(db, user){
-    const boardRef = ref(db, "wardBoardState/v3");
+  function startDatabaseSync(db, user, staffData){
+    const boardPath = resolveBoardPath(staffData);
+    console.log("[Firebase] Board path:", boardPath);
+    const boardRef = ref(db, boardPath);
+
+    // Track the last known remote version of non-room metadata so we don't
+    // stomp it on every local save (concurrent-write safety).
+    // Per-ward room data is written at ward-level granularity using update()
+    // so two users editing different wards never overwrite each other.
     window.firebaseSync = {
       save: function(stateData){
         if(!auth.currentUser) return;
         const clean = JSON.parse(JSON.stringify(stateData));
-        set(boardRef, clean).then(function(){
+
+        // Build a flat update map: top-level scalars + per-ward subtrees.
+        // This means a save of Ward A never touches Ward B's rooms, and
+        // metadata fields (appTitle, wardOrder, consultants, hodLog, etc.)
+        // are updated individually rather than overwriting the whole tree.
+        const updateMap = {};
+        if(clean.appTitle    !== undefined) updateMap["appTitle"]    = clean.appTitle;
+        if(clean.wardOrder   !== undefined) updateMap["wardOrder"]   = clean.wardOrder;
+        if(clean.consultants !== undefined) updateMap["consultants"] = clean.consultants;
+        if(clean.onCallStaff !== undefined) updateMap["onCallStaff"] = clean.onCallStaff;
+        if(clean.wardNotes   !== undefined) updateMap["wardNotes"]   = clean.wardNotes;
+        if(clean.hodLog      !== undefined) updateMap["hodLog"]      = clean.hodLog;
+        if(clean.wards) {
+          Object.keys(clean.wards).forEach(function(wardId){
+            updateMap["wards/" + wardId] = clean.wards[wardId];
+          });
+        }
+
+        update(boardRef, updateMap).then(function(){
           if(statusEl){ statusEl.textContent = "⚡ Live"; statusEl.style.color = "#a2f2c8"; }
           if(window.setCloudDot) window.setCloudDot("live");
           if(window.hideSaveFailBanner) window.hideSaveFailBanner();
         }).catch(function(err){
+          console.error("[Firebase] Save error:", err);
           if(statusEl){ statusEl.textContent = "❌ Save error"; statusEl.style.color = "#ffb3b3"; }
           if(window.setCloudDot) window.setCloudDot("error");
           if(window.showSaveFailBanner) window.showSaveFailBanner();
@@ -169,6 +226,20 @@ try {
         status: "inactive",
         deactivatedAt: now,
         deactivatedBy: by
+      });
+    },
+
+    // Reactivate a previously deactivated staff member.
+    // Uses update() so the existing role is preserved; explicitly nulls out
+    // the deactivation fields so they don't linger and confuse the UI.
+    reactivateStaff: function(uid){
+      var by = auth.currentUser ? (auth.currentUser.displayName||auth.currentUser.email) : "Lead";
+      return update(ref(db,"staff/"+uid), {
+        status: "approved",
+        reactivatedAt: new Date().toISOString(),
+        reactivatedBy: by,
+        deactivatedAt: null,
+        deactivatedBy: null
       });
     },
 

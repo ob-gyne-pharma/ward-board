@@ -1,4 +1,20 @@
-/* Ward Board — app.js — v1.1 */
+/* Ward Board — app.js — v3.5
+   Bug-fix release:
+   - Firebase update() per-ward (no more full-overwrite race condition)
+   - Labs field unification (postnatal/antenatal tab-aware)
+   - Notification permission nudge banner
+   - _prevUrgentKeys seeded from live state (no reload notification storm)
+   - handleRemoteState: deferred render when modal open (_pendingRemoteRender)
+   - startSessionWatch: clearInterval on re-login, _kicked guard
+   - autoDeleteInactiveStaff: proper error handling + hodLog
+   - reactivateStaff: dedicated method clears stale deactivation fields
+   - Audit trail CSV + JSON export
+   - Multi-org path resolver (falls back to legacy wardBoardState/v3)
+   - saveState: _isRestoring guard, error logging
+   - hodLog: 500-entry hard cap + 30-day rolling window
+   - confirmModal: null-safety on DOM lookups
+   - Favicon added, version strings unified to v3.5
+*/
 (function(){
   "use strict";
 
@@ -71,15 +87,25 @@
     if(titleEl && state.appTitle) titleEl.textContent = state.appTitle;
   }
 
+  var _isRestoring = false; // guard: don't push to Firebase during a restore
+
   function saveState(){
     try{
+      if(_isRestoring){
+        // During restore we write localStorage directly then push once at the end
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+        return true;
+      }
       state = normalizeState(state);
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
       if(!isRemoteUpdate && window.firebaseSync && window.firebaseSync.save){
         window.firebaseSync.save(state);
       }
       return true;
-    }catch(e){ return false; }
+    }catch(e){
+      console.error("[saveState] Failed:", e && e.message);
+      return false;
+    }
   }
 
   function currentWard(){
@@ -162,17 +188,24 @@
   }
 
   /* Log an event to state.hodLog (last 30 days rolling) */
+  var HOD_LOG_MAX = 500; // cap to prevent Firebase node growing unboundedly
+
   function hodLog(type, detail, wardName){
     if(!state.hodLog) state.hodLog = [];
+    // Rolling 30-day window
     var cutoff = Date.now() - 30*24*60*60*1000;
     state.hodLog = state.hodLog.filter(function(e){ return new Date(e.time).getTime() > cutoff; });
     state.hodLog.push({
-      type: type,           // admit | discharge | progress | handover
-      time: nowISO(),
-      by:   getStaffName() || "?",
-      ward: wardName || (state.wards[activeWardId] ? state.wards[activeWardId].name : ""),
+      type:   type,
+      time:   nowISO(),
+      by:     getStaffName() || "?",
+      ward:   wardName || (state.wards[activeWardId] ? state.wards[activeWardId].name : ""),
       detail: detail
     });
+    // Hard cap: keep only the most recent N entries
+    if(state.hodLog.length > HOD_LOG_MAX){
+      state.hodLog = state.hodLog.slice(state.hodLog.length - HOD_LOG_MAX);
+    }
     // Don't call saveState here — callers will do it
   }
 
@@ -762,19 +795,23 @@
     if(!window.firebaseAuth || !window.firebaseAuth.loadAllStaff) return;
     var cutoff = Date.now() - (24 * 60 * 60 * 1000); // 24 hours ago
     window.firebaseAuth.loadAllStaff().then(function(allStaff){
-      Object.values(allStaff).forEach(function(s){
-        if(s.status === "inactive" && s.deactivatedAt){
-          var deactivatedTime = new Date(s.deactivatedAt).getTime();
-          if(deactivatedTime < cutoff && s.uid){
-            // Auto-delete
-            window.firebaseAuth.removeStaffRecord(s.uid).then(function(){
-              console.log("[Auto-delete] Removed inactive staff:", s.name, s.uid);
-              hodLog("auto-delete", "Auto-deleted after 24h: " + (s.name||s.uid), "Staff");
-            }).catch(function(){});
-          }
-        }
+      var toDelete = Object.values(allStaff).filter(function(s){
+        return s.status === "inactive" && s.deactivatedAt && s.uid &&
+               new Date(s.deactivatedAt).getTime() < cutoff;
       });
-    }).catch(function(){});
+      toDelete.forEach(function(s){
+        window.firebaseAuth.removeStaffRecord(s.uid).then(function(){
+          console.log("[Auto-delete] Removed inactive staff:", s.name, s.uid);
+          hodLog("auto-delete", "Auto-deleted after 24h inactive: " + (s.name || s.uid), "Staff");
+          saveState();
+        }).catch(function(err){
+          console.warn("[Auto-delete] Failed to remove", s.uid, err && err.message);
+        });
+      });
+      if(toDelete.length) console.log("[Auto-delete] Processed", toDelete.length, "inactive staff record(s).");
+    }).catch(function(err){
+      console.warn("[Auto-delete] Could not load staff list:", err && err.message);
+    });
   }
 
   function renderWhoAmI(){
@@ -962,9 +999,14 @@
             );
 
           } else if(action === "reactivate"){
-            window.firebaseAuth.approveStaff(uid).then(function(){
+            // Use reactivateStaff (not approveStaff) so stale deactivatedAt/By fields are cleared
+            var reactivateFn = window.firebaseAuth.reactivateStaff || window.firebaseAuth.approveStaff;
+            reactivateFn(uid).then(function(){
               showToast("✓ "+escapeHtml(s.name||name)+" reactivated");
+              hodLog("reactivate", "Reactivated: " + (s.name||uid), "Staff");
               setTimeout(function(){ loadStaffList(); }, 800);
+            }).catch(function(err){
+              showToast("❌ Could not reactivate: " + (err && err.message ? err.message : "unknown error"));
             });
 
           } else if(action === "deleteStaff"){
@@ -1067,8 +1109,10 @@
     if(pendOv) pendOv.classList.remove("show");
     var appContent = document.getElementById("appContent");
     if(appContent) appContent.style.display = "block";
-    // Store role for permission checks + start session watcher
-    if(data && data.role) localStorage.setItem("wb_my_role", data.role);
+    // Store role, hospitalId, deptId for permission checks + future multi-org routing
+    if(data && data.role)       localStorage.setItem("wb_my_role",     data.role);
+    if(data && data.hospitalId) localStorage.setItem("wb_hospital_id", data.hospitalId);
+    if(data && data.deptId)     localStorage.setItem("wb_dept_id",     data.deptId);
     if(user && user.uid) startSessionWatch(user.uid);
     // Sync display name into app's staff name system
     var displayName = user.displayName || user.email.split("@")[0];
@@ -1644,9 +1688,13 @@
     _confirmCallback   = cb;
     document.getElementById("confirmOverlay").classList.add("show");
   }
-  function closeConfirmModal(){ document.getElementById("confirmOverlay").classList.remove("show"); _confirmCallback = null; }
-  document.getElementById("closeConfirm").onclick  = closeConfirmModal;
-  document.getElementById("cancelConfirm").onclick = closeConfirmModal;
+  function closeConfirmModal(){
+    var co = document.getElementById("confirmOverlay");
+    if(co) co.classList.remove("show");
+    _confirmCallback = null;
+  }
+  var _ce1 = document.getElementById("closeConfirm");  if(_ce1) _ce1.onclick  = closeConfirmModal;
+  var _ce2 = document.getElementById("cancelConfirm"); if(_ce2) _ce2.onclick = closeConfirmModal;
   var _safeEl24 = document.getElementById("okConfirm"); if(_safeEl24) _safeEl24.onclick = function(){
     var cb = _confirmCallback; // save before closeConfirmModal nulls it
     closeConfirmModal();
@@ -1762,8 +1810,25 @@
     return new Date() > d;
   }
 
-  /* Track urgent patients to fire push notifications */
-  var _prevUrgentKeys = {};
+  /* Track urgent patients to fire push notifications.
+     Seeded from current state on load so that patients who were already
+     urgent before the page refreshed do NOT re-fire a notification. Only
+     *new* transitions to urgent (this session) trigger the alert. */
+  var _prevUrgentKeys = (function(){
+    var seed = {};
+    try {
+      var s = state || {};
+      (s.wardOrder || []).forEach(function(id){
+        var w = (s.wards || {})[id];
+        if(!w || !w.rooms) return;
+        Object.keys(w.rooms).forEach(function(bKey){
+          var p = w.rooms[bKey];
+          if(p && p.acuity === "urgent") seed[id + "_" + bKey] = p.name || bKey;
+        });
+      });
+    } catch(e){}
+    return seed;
+  })();
 
   function getWardOccupancy(wardId){
     var w = state.wards[wardId]; if(!w||!w.rooms) return {occ:0,total:0};
@@ -2410,8 +2475,11 @@
     setVal("f_procedure", patient ? patient.procedure : "");
     setVal("f_drains", patient ? patient.drains : "");
     setVal("f_mobilisation", patient ? patient.mobilisation : "");
-    setVal("f_labs", patient ? patient.labs : "");
-    setVal("f_labs_general", patient ? patient.labs : "");
+    // Both labs fields (f_labs for antenatal/gynae, f_labs_general for postnatal)
+    // store to the same patient.labs property. Populate both so whichever tab
+    // is visible always shows the current value.
+    setVal("f_labs", patient ? (patient.labs || "") : "");
+    setVal("f_labs_general", patient ? (patient.labs || "") : "");
 
     if(patientOverlay) patientOverlay.classList.add("show");
     } catch(e) {
@@ -2485,7 +2553,11 @@
         drains: getVal("f_drains"),
         mobilisation: getVal("f_mobilisation"),
         general: getVal("f_general"),
-        labs: getVal("f_labs_general") || getVal("f_labs"), // unified field
+        // Pick the labs field that matches the currently selected patient type.
+        // Both fields write to patient.labs; using the active type avoids the
+        // "last writer wins" bug where switching tabs would blank the value.
+        labs: (selectedType === "postnatal" ? getVal("f_labs_general") : getVal("f_labs")) ||
+              getVal("f_labs_general") || getVal("f_labs"),
         allergy: (getVal("f_allergy")||"").toUpperCase().trim(),
         flags: getSelectedFlags(),
         admitted: existing ? existing.admitted : nowISO(),
@@ -2834,10 +2906,14 @@
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
       var tEl = document.getElementById("appTitle");
       if(tEl && state.appTitle) tEl.textContent = state.appTitle;
-      // Don't re-render while a modal is open — it would clear the grid behind the modal
+
+      // Don't re-render while a modal is open — it would clear the grid behind the modal.
+      // Instead, set a flag so the modal's close handler triggers a render automatically.
       var anyModalOpen = document.querySelector(".overlay.show");
       if(!anyModalOpen) {
         render();
+      } else {
+        window._pendingRemoteRender = true;
       }
       isRemoteUpdate = false;
     } else {
@@ -2845,6 +2921,24 @@
       saveState();
     }
   };
+
+  // Any overlay close should check if a remote update arrived while it was open
+  document.addEventListener("click", function(e){
+    // Detect clicks on close/cancel buttons inside overlays
+    var t = e.target;
+    if(!t) return;
+    var isCloseAction = t.classList.contains("modal-close") ||
+                        t.classList.contains("btn-outline") ||
+                        (t.id && (t.id.indexOf("close") === 0 || t.id.indexOf("cancel") === 0));
+    if(isCloseAction && window._pendingRemoteRender){
+      setTimeout(function(){
+        if(!document.querySelector(".overlay.show")){
+          window._pendingRemoteRender = false;
+          render();
+        }
+      }, 150);
+    }
+  }, true);
 
   /* ============================================================
      NEXT REVIEW — time picker helpers
@@ -3407,7 +3501,7 @@
     var data = JSON.stringify({
       exportedAt: nowISO(),
       exportedBy: getStaffName()||"Lead",
-      appVersion: "v2.1",
+      appVersion: "v3.5",
       state: state
     }, null, 2);
     var blob = new Blob([data], {type:"application/json"});
@@ -3420,6 +3514,60 @@
     URL.revokeObjectURL(url);
     document.getElementById("backupOverlay").classList.remove("show");
   };
+
+  /* ── Audit trail export (CSV + JSON) ──────────────────────── */
+  function buildAuditRows(){
+    // Merge hodLog entries from state; normalise to flat objects
+    var log = (state.hodLog || []).slice().reverse(); // newest first
+    return log.map(function(e, i){
+      return {
+        index:     log.length - i,
+        timestamp: e.time  || "",
+        type:      e.type  || "",
+        ward:      e.ward  || "",
+        detail:    e.detail|| "",
+        by:        e.by    || ""
+      };
+    });
+  }
+
+  function downloadAudit(format){
+    var rows = buildAuditRows();
+    var date = new Date().toISOString().slice(0,10);
+    var filename = "ward-board-audit-" + date + "." + format;
+    var blob, url;
+
+    if(format === "json"){
+      blob = new Blob([JSON.stringify({
+        exportedAt: nowISO(),
+        exportedBy: getStaffName()||"Lead",
+        appVersion: "v3.5",
+        entries: rows
+      }, null, 2)], {type:"application/json"});
+    } else {
+      // CSV — quote any field that contains a comma or quote
+      var q = function(v){ v = String(v||""); return /[,"\n]/.test(v) ? '"'+v.replace(/"/g,'""')+'"' : v; };
+      var header = ["#","Timestamp","Type","Ward","Detail","By"].map(q).join(",");
+      var lines  = rows.map(function(r){
+        return [r.index, r.timestamp, r.type, r.ward, r.detail, r.by].map(q).join(",");
+      });
+      blob = new Blob([header+"\n"+lines.join("\n")], {type:"text/csv"});
+    }
+
+    url = URL.createObjectURL(blob);
+    var a = document.createElement("a");
+    a.href = url; a.download = filename;
+    document.body.appendChild(a); a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    showToast("✓ Audit log exported (" + rows.length + " entries)");
+    document.getElementById("backupOverlay").classList.remove("show");
+  }
+
+  var _auditCSV  = document.getElementById("downloadAuditCSV");
+  var _auditJSON = document.getElementById("downloadAuditJSON");
+  if(_auditCSV)  _auditCSV.onclick  = function(){ downloadAudit("csv");  };
+  if(_auditJSON) _auditJSON.onclick = function(){ downloadAudit("json"); };
 
   /* ============================================================
      FEATURE: CENSUS REPORT (printable)
@@ -3856,15 +4004,19 @@
           "Restore",
           "btn-danger-outline",
           function(){
+            _isRestoring = true;
             state = normalizeState(data.state);
-            saveState();
+            saveState(); // writes localStorage only while _isRestoring = true
+            hodLog("restore", "Restored from backup: "+escapeHtml(file.name), "All wards");
+            _isRestoring = false;
+            // Single Firebase push after restore is fully assembled
+            if(window.firebaseSync && window.firebaseSync.save) window.firebaseSync.save(state);
             render();
             msg.textContent = "✓ Backup restored successfully from "+escapeHtml(file.name);
             msg.style.background = "var(--accent-soft)";
             msg.style.color = "var(--accent)";
             msg.style.border = "1px solid #bde3dc";
             msg.style.display = "block";
-            hodLog("restore", "Restored from backup: "+escapeHtml(file.name), "All wards");
             setTimeout(function(){ msg.style.display="none"; }, 4000);
           }
         );
@@ -4057,6 +4209,56 @@
   window.addEventListener("offline", function(){ window.setOfflineBanner(true); });
   if(!navigator.onLine) setOfflineBanner(true);
 
+  /* ── Notification permission nudge ─────────────────────────
+     Shows a soft banner prompting the user to enable browser
+     notifications for urgent patient alerts. Only shown when:
+       - Notification API exists
+       - Permission is not yet granted
+       - User hasn't permanently dismissed it this session
+  ──────────────────────────────────────────────────────────── */
+  (function(){
+    var NUDGE_DISMISSED_KEY = "wb_notif_nudge_dismissed";
+    var nudge   = document.getElementById("notifNudge");
+    var enableBtn  = document.getElementById("notifNudgeEnable");
+    var dismissBtn = document.getElementById("notifNudgeDismiss");
+    if(!nudge || !("Notification" in window)) return;
+
+    function updateNudgeVisibility(){
+      if(Notification.permission === "granted" ||
+         Notification.permission === "denied"  ||
+         localStorage.getItem(NUDGE_DISMISSED_KEY)){
+        nudge.style.display = "none";
+      } else {
+        nudge.style.display = "flex";
+      }
+    }
+
+    if(enableBtn){
+      enableBtn.onclick = function(){
+        Notification.requestPermission().then(function(perm){
+          updateNudgeVisibility();
+          if(perm === "granted"){
+            showToast("🔔 Urgent patient alerts enabled on this device.");
+            // Also request FCM token now that we have permission
+            if(window.requestFCMToken){
+              window.requestFCMToken().catch(function(e){ console.warn("[FCM]", e.message); });
+            }
+          }
+        });
+      };
+    }
+
+    if(dismissBtn){
+      dismissBtn.onclick = function(){
+        localStorage.setItem(NUDGE_DISMISSED_KEY, "1");
+        nudge.style.display = "none";
+      };
+    }
+
+    // Show nudge 4 seconds after login so it doesn't interrupt first load
+    setTimeout(updateNudgeVisibility, 4000);
+  })();
+
 
   /* ============================================================
      OVERDUE: re-check every 60 seconds and re-render if needed
@@ -4070,13 +4272,21 @@
   /* ROLE_DEFS moved to top of file — see near line 680 */
 
   /* ── Auto-kick deactivated/rejected users ── */
+  var _sessionWatchInterval = null;
+
   function startSessionWatch(uid){
     if(!uid || !window.firebaseAuth) return;
+    // Clear any previous watcher (e.g. after re-login) to prevent duplicates
+    if(_sessionWatchInterval) clearInterval(_sessionWatchInterval);
+    var _kicked = false; // prevent double-signout if interval fires twice quickly
     // Poll own staff record every 30s — if deactivated, sign out
-    setInterval(function(){
+    _sessionWatchInterval = setInterval(function(){
       if(!window.firebaseAuth || !window.firebaseAuth.getMyStatus) return;
       window.firebaseAuth.getMyStatus(uid).then(function(status){
-        if(status === "inactive" || status === "rejected"){
+        if(!_kicked && (status === "inactive" || status === "rejected")){
+          _kicked = true;
+          clearInterval(_sessionWatchInterval);
+          _sessionWatchInterval = null;
           showToast("⚠️ Your access has been revoked. Signing out.");
           setTimeout(function(){
             if(window.firebaseAuth) window.firebaseAuth.signOut().then(function(){

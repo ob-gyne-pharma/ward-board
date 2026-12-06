@@ -1,14 +1,20 @@
-/* Ward Board — sw.js — v1.1
+/* Ward Board — sw.js — v1.2
    Service Worker: offline cache + background sync
+
+   ⚠️  BUMP CACHE_NAME after every deploy to force fresh load on all devices.
+       Emergency cache-bust: F12 → Application → Storage → Clear site data
 */
 
-const CACHE_NAME = 'ward-board-v3.4';
+// v3.5 — bug-fix release (concurrent-write safety, labs unification,
+//         notification nudge, _prevUrgentKeys seed, favicon)
+const CACHE_NAME = 'ward-board-v3.5';
 const STATIC_ASSETS = [
   './',
   './index.html',
   './app.css',
   './app.js',
   './manifest.json',
+  './favicon.ico',
   // Firebase SDK (cached from CDN)
   'https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js',
   'https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js',
@@ -16,7 +22,7 @@ const STATIC_ASSETS = [
 
 /* ── Install: cache all static assets ───────────────────────── */
 self.addEventListener('install', function(event) {
-  console.log('[SW] Installing Ward Board v1.1');
+  console.log('[SW] Installing Ward Board v1.2 (cache: ' + CACHE_NAME + ')');
   event.waitUntil(
     caches.open(CACHE_NAME).then(function(cache) {
       return cache.addAll(STATIC_ASSETS).catch(function(err) {
@@ -30,7 +36,7 @@ self.addEventListener('install', function(event) {
 
 /* ── Activate: clean old caches ─────────────────────────────── */
 self.addEventListener('activate', function(event) {
-  console.log('[SW] Activating Ward Board v1.1');
+  console.log('[SW] Activating Ward Board v1.2');
   event.waitUntil(
     caches.keys().then(function(keys) {
       return Promise.all(

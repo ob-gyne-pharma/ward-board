@@ -11,6 +11,7 @@
 <meta name="application-name" content="Ward Board">
 <meta name="description" content="OB-Gyne Ward Board — patient tracking and handover tool"><rect width='180' height='180' rx='40' fill='%231a2430'/><text x='90' y='125' font-size='100' text-anchor='middle'>🩺</text></svg>">
   <link rel="manifest" href="manifest.json">
+  <link rel="icon" type="image/x-icon" href="favicon.ico">
   <link rel="apple-touch-icon" href="icons/icon.svg">
   <link rel="stylesheet" href="app.css">
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
@@ -191,10 +192,17 @@
   </div>
 </div>
 
+<!-- Notification permission nudge — hidden once granted or dismissed -->
+<div id="notifNudge" style="display:none;background:var(--amber-soft);border-left:3px solid var(--amber);padding:7px 14px;font-size:0.8rem;display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+  <span>🔔 <strong>Enable urgent alerts</strong> — get notified when a patient is marked Urgent, even on other tabs.</span>
+  <button id="notifNudgeEnable" class="btn-outline" style="font-size:0.78rem;padding:3px 10px;">Enable alerts</button>
+  <button id="notifNudgeDismiss" style="background:none;border:none;color:var(--ink-mute);cursor:pointer;font-size:1rem;padding:0 4px;margin-left:auto;">✕</button>
+</div>
+
 <div id="grid"></div>
 
 <footer>
-  <div style="margin-bottom:4px;">🩺 Ward Board &nbsp;·&nbsp; <span id="appVersion">v2.1 · test build</span> &nbsp;·&nbsp; <button onclick="document.getElementById('shortcutsOverlay').classList.add('show')" style="background:none;border:none;color:var(--ink-mute);font-size:0.72rem;cursor:pointer;padding:0;font-family:inherit;">⌨️ Keyboard shortcuts</button></div>
+  <div style="margin-bottom:4px;">🩺 Ward Board &nbsp;·&nbsp; <span id="appVersion">v3.5</span> &nbsp;·&nbsp; <button onclick="document.getElementById('shortcutsOverlay').classList.add('show')" style="background:none;border:none;color:var(--ink-mute);font-size:0.72rem;cursor:pointer;padding:0;font-family:inherit;">⌨️ Keyboard shortcuts</button></div>
   <div>For clinical workflow support during duty — not a substitute for the EHR</div>
 </footer>
 
@@ -694,7 +702,14 @@
     </div>
     <div class="modal-body">
       <p style="margin:0 0 12px;font-size:0.88rem;color:var(--ink-soft);">Download a full backup of all ward data as a JSON file. Store it somewhere safe — Google Drive, email to yourself, or a USB drive.</p>
-      <div id="backupInfo" style="background:var(--paper);border:1px solid var(--line);border-radius:8px;padding:12px;font-size:0.82rem;color:var(--ink-soft);"></div>
+      <div id="backupInfo" style="background:var(--paper);border:1px solid var(--line);border-radius:8px;padding:12px;font-size:0.82rem;color:var(--ink-soft);margin-bottom:12px;"></div>
+      <hr style="border:none;border-top:1px solid var(--line);margin:0 0 12px;">
+      <p style="margin:0 0 8px;font-size:0.85rem;font-weight:600;">📋 Audit trail export</p>
+      <p style="margin:0 0 10px;font-size:0.82rem;color:var(--ink-soft);">Export the activity log (admissions, discharges, progress notes, staff events) as CSV or JSON for governance records.</p>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button class="btn-outline" id="downloadAuditCSV" style="font-size:0.82rem;">⬇️ Audit log CSV</button>
+        <button class="btn-outline" id="downloadAuditJSON" style="font-size:0.82rem;">⬇️ Audit log JSON</button>
+      </div>
     </div>
     <div class="modal-foot">
       <button class="btn-outline" id="cancelBackup">Close</button>
