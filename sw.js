@@ -1,34 +1,37 @@
-/* Ward Board — sw.js — v1.2
+/* Ward Board — sw.js — v1.3
    Service Worker: offline cache + background sync
+   Deployed at: https://ob-gyne-pharma.github.io/ward-board/
 
    ⚠️  BUMP CACHE_NAME after every deploy to force fresh load on all devices.
        Emergency cache-bust: F12 → Application → Storage → Clear site data
 */
 
-// v3.5 — bug-fix release (concurrent-write safety, labs unification,
-//         notification nudge, _prevUrgentKeys seed, favicon)
-const CACHE_NAME = 'ward-board-v3.7.0';
+// v3.7 — UI redesign, Labour Room, PWA install fix
+const CACHE_NAME = 'ward-board-v3.7.1';
+
+// Use absolute paths so SW works correctly under /ward-board/ scope on GitHub Pages
+const BASE = '/ward-board';
 const STATIC_ASSETS = [
-  './',
-  './index.html',
-  './app.css',
-  './app.js',
-  './manifest.json',
-  './favicon.ico',
-  './firebase-sync.js',
-  // PWA icons — all sizes for install prompt
-  './icons/icon.svg',
-  './icons/icon-32.png',
-  './icons/icon-48.png',
-  './icons/icon-72.png',
-  './icons/icon-96.png',
-  './icons/icon-128.png',
-  './icons/icon-144.png',
-  './icons/icon-152.png',
-  './icons/icon-180.png',
-  './icons/icon-192.png',
-  './icons/icon-256.png',
-  './icons/icon-512.png',
+  BASE + '/',
+  BASE + '/index.html',
+  BASE + '/app.css',
+  BASE + '/app.js',
+  BASE + '/manifest.json',
+  BASE + '/favicon.ico',
+  BASE + '/firebase-sync.js',
+  // PWA icons
+  BASE + '/icons/icon.svg',
+  BASE + '/icons/icon-32.png',
+  BASE + '/icons/icon-48.png',
+  BASE + '/icons/icon-72.png',
+  BASE + '/icons/icon-96.png',
+  BASE + '/icons/icon-128.png',
+  BASE + '/icons/icon-144.png',
+  BASE + '/icons/icon-152.png',
+  BASE + '/icons/icon-180.png',
+  BASE + '/icons/icon-192.png',
+  BASE + '/icons/icon-256.png',
+  BASE + '/icons/icon-512.png',
   // Firebase SDK (cached from CDN)
   'https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js',
   'https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js',
@@ -36,7 +39,7 @@ const STATIC_ASSETS = [
 
 /* ── Install: cache all static assets ───────────────────────── */
 self.addEventListener('install', function(event) {
-  console.log('[SW] Installing Ward Board v1.2 (cache: ' + CACHE_NAME + ')');
+  console.log('[SW] Installing Ward Board v1.3 (cache: ' + CACHE_NAME + ')');
   event.waitUntil(
     caches.open(CACHE_NAME).then(function(cache) {
       return cache.addAll(STATIC_ASSETS).catch(function(err) {
@@ -50,7 +53,7 @@ self.addEventListener('install', function(event) {
 
 /* ── Activate: clean old caches ─────────────────────────────── */
 self.addEventListener('activate', function(event) {
-  console.log('[SW] Activating Ward Board v1.2');
+  console.log('[SW] Activating Ward Board v1.3');
   event.waitUntil(
     caches.keys().then(function(keys) {
       return Promise.all(
@@ -163,5 +166,12 @@ self.addEventListener('sync', function(event) {
   if (event.tag === 'ward-board-sync') {
     console.log('[SW] Background sync triggered');
     // Future: retry failed Firebase writes from IndexedDB queue
+  }
+});
+
+/* ── Skip waiting — apply updates immediately on message ─────── */
+self.addEventListener('message', function(event) {
+  if (event.data && event.data.type === 'SKIP_WAITING') {
+    self.skipWaiting();
   }
 });
