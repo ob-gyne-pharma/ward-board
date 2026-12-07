@@ -151,6 +151,9 @@
   }
   .ward-tab:hover { color: rgba(255,255,255,0.8); background: rgba(255,255,255,0.08); }
   .ward-tab.active { background: var(--accent); color: #fff; border-color: transparent; }
+  .ward-tab.labour-ward { border-color: #c0286e; color: #c0286e; }
+  .ward-tab.labour-ward:hover { background: #fff0f5; }
+  .ward-tab.labour-ward.active { background: #c0286e; color: #fff; border-color: transparent; }
   .ward-tab.add-ward {
     background: transparent; color: rgba(255,255,255,0.3);
     border: 1px dashed rgba(255,255,255,0.18);
@@ -307,6 +310,7 @@
   .tag.type-antenatal { background: var(--accent-soft); color: var(--accent); }
   .tag.type-postnatal { background: var(--purple-soft); color: var(--purple); }
   .tag.type-gynae     { background: var(--gynae-soft);  color: var(--gynae);  }
+  .tag.type-labour    { background: #fff0f5;            color: #c0286e;       }
   .tag.unit-tag       { background: var(--line-soft);   color: var(--ink-soft); }
 
   .bed-body { padding: 10px 14px 12px; flex: 1; display: flex; flex-direction: column; gap: 8px; }
@@ -454,6 +458,7 @@
   .type-btn.active.antenatal { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
   .type-btn.active.postnatal { border-color: var(--purple); background: var(--purple-soft); color: var(--purple); }
   .type-btn.active.gynae     { border-color: var(--gynae);  background: var(--gynae-soft);  color: var(--gynae); }
+  .type-btn.active.labour    { border-color: #c0286e;       background: #fff0f5;            color: #c0286e; }
 
   .acuity-toggle { display: flex; gap: 8px; }
   .acuity-btn {

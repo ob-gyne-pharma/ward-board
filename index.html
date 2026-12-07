@@ -188,6 +188,7 @@
       <option value="antenatal">Antenatal</option>
       <option value="postnatal">Postnatal</option>
       <option value="gynae">Gynae</option>
+      <option value="labour">🤱 Labour</option>
     </select>
     <input type="text" id="searchBox" placeholder="🔍 Search" style="width:160px;" autocomplete="new-password" autocorrect="off" autocapitalize="off" readonly onfocus="this.removeAttribute('readonly')">
   </div>
@@ -224,6 +225,7 @@
           <button type="button" class="type-btn antenatal" data-type="antenatal">Antenatal</button>
           <button type="button" class="type-btn postnatal" data-type="postnatal">Postnatal</button>
           <button type="button" class="type-btn gynae" data-type="gynae">Gynae</button>
+          <button type="button" class="type-btn labour" data-type="labour">🤱 Labour</button>
         </div>
       </div>
 
@@ -346,6 +348,237 @@
         </div>
         <div class="form-field"><label>Baby / paediatric notes</label><textarea id="f_baby" placeholder="e.g. Paed review done, jaundice monitoring"></textarea></div>
         <div class="form-field"><label>VTE prophylaxis</label><input type="text" id="f_vte" placeholder="e.g. LMWH given, TED stockings"></div>
+      </div>
+
+      <!-- ═══════════════════════════════════════════════════════
+           LABOUR ROOM FIELDS
+      ════════════════════════════════════════════════════════ -->
+      <div id="fieldsLabour" style="display:none;">
+        <div class="section-divider">Labour details</div>
+
+        <div class="form-row" style="margin-top:10px;">
+          <div class="form-field">
+            <label>LMP</label>
+            <input type="date" id="fl_lmp">
+            <div id="fl_lmp_preview" style="font-size:0.72rem;color:var(--accent);font-weight:600;margin-top:3px;"></div>
+          </div>
+          <div class="form-field">
+            <label>EDD</label>
+            <input type="date" id="fl_edd">
+          </div>
+        </div>
+
+        <div class="form-row">
+          <div class="form-field">
+            <label>Gestation at admission</label>
+            <input type="text" id="fl_gestation" placeholder="Auto-filled from LMP">
+          </div>
+          <div class="form-field">
+            <label>Gravida / Para</label>
+            <input type="text" id="fl_gravida" placeholder="e.g. G2P1">
+          </div>
+        </div>
+
+        <div class="section-divider">Labour progress</div>
+
+        <div class="form-row" style="margin-top:10px;">
+          <div class="form-field">
+            <label>Onset of labour</label>
+            <select id="fl_onset">
+              <option value="">Select…</option>
+              <option value="Spontaneous">Spontaneous</option>
+              <option value="Induced — ARM">Induced — ARM</option>
+              <option value="Induced — Oxytocin">Induced — Oxytocin</option>
+              <option value="Induced — Prostaglandin">Induced — Prostaglandin</option>
+              <option value="Induced — Balloon catheter">Induced — Balloon catheter</option>
+              <option value="Augmented">Augmented</option>
+            </select>
+          </div>
+          <div class="form-field">
+            <label>Membrane status</label>
+            <select id="fl_membranes">
+              <option value="">Select…</option>
+              <option value="Intact">Intact</option>
+              <option value="ARM done">ARM done</option>
+              <option value="SROM">SROM (spontaneous rupture)</option>
+              <option value="PROM">PROM</option>
+              <option value="PPROM">PPROM</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="form-row">
+          <div class="form-field">
+            <label>Time of ROM</label>
+            <input type="time" id="fl_romTime">
+          </div>
+          <div class="form-field">
+            <label>Liquor colour</label>
+            <select id="fl_liquor">
+              <option value="">Select…</option>
+              <option value="Clear">Clear ✅</option>
+              <option value="Lightly meconium-stained">Lightly meconium-stained ⚠️</option>
+              <option value="Heavily meconium-stained">Heavily meconium-stained 🔴</option>
+              <option value="Blood-stained">Blood-stained 🔴</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Partograph section -->
+        <div class="section-divider">Partograph — cervical dilation</div>
+        <div id="partographEntries" style="margin-top:8px;"></div>
+        <div class="form-row" style="margin-top:8px;align-items:flex-end;">
+          <div class="form-field">
+            <label>Time</label>
+            <input type="time" id="fl_vxTime">
+          </div>
+          <div class="form-field">
+            <label>Dilation (cm)</label>
+            <input type="number" id="fl_vxCm" min="0" max="10" step="0.5" placeholder="0–10">
+          </div>
+          <div class="form-field">
+            <label>Station</label>
+            <select id="fl_station">
+              <option value="">—</option>
+              <option value="-3">-3</option>
+              <option value="-2">-2</option>
+              <option value="-1">-1</option>
+              <option value="0">0 (engaged)</option>
+              <option value="+1">+1</option>
+              <option value="+2">+2</option>
+              <option value="+3">+3 (crowning)</option>
+            </select>
+          </div>
+          <div class="form-field" style="flex:0 0 auto;">
+            <label>&nbsp;</label>
+            <button type="button" id="fl_addVx" class="btn-outline" style="white-space:nowrap;">+ Add reading</button>
+          </div>
+        </div>
+
+        <!-- CTG section -->
+        <div class="section-divider">CTG / fetal monitoring</div>
+        <div class="form-row" style="margin-top:10px;">
+          <div class="form-field">
+            <label>Last CTG</label>
+            <input type="time" id="fl_ctgTime">
+          </div>
+          <div class="form-field">
+            <label>CTG classification</label>
+            <select id="fl_ctgClass">
+              <option value="">Select…</option>
+              <option value="Normal">Normal ✅</option>
+              <option value="Suspicious">Suspicious ⚠️</option>
+              <option value="Pathological">Pathological 🔴</option>
+              <option value="Reactive">Reactive (NST) ✅</option>
+              <option value="Non-reactive">Non-reactive (NST) ⚠️</option>
+            </select>
+          </div>
+          <div class="form-field">
+            <label>FHR baseline (bpm)</label>
+            <input type="number" id="fl_fhr" min="60" max="200" placeholder="e.g. 140">
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-field">
+            <label>Contractions (per 10 min)</label>
+            <input type="number" id="fl_ctx" min="0" max="10" placeholder="e.g. 3">
+          </div>
+          <div class="form-field">
+            <label>Duration (seconds)</label>
+            <input type="number" id="fl_ctxDur" min="0" max="120" placeholder="e.g. 45">
+          </div>
+          <div class="form-field">
+            <label>Oxytocin rate (if running)</label>
+            <input type="text" id="fl_oxytocin" placeholder="e.g. 8 mU/min">
+          </div>
+        </div>
+
+        <!-- Pain relief -->
+        <div class="section-divider">Analgesia</div>
+        <div class="form-row" style="margin-top:10px;">
+          <div class="form-field">
+            <label>Pain relief</label>
+            <select id="fl_analgesia">
+              <option value="">None / not documented</option>
+              <option value="Entonox">Entonox</option>
+              <option value="Pethidine">Pethidine</option>
+              <option value="Epidural — sited">Epidural — sited</option>
+              <option value="Epidural — requested">Epidural — requested</option>
+              <option value="Spinal">Spinal</option>
+              <option value="CSE">CSE (combined spinal-epidural)</option>
+              <option value="None — maternal request">None — maternal request</option>
+            </select>
+          </div>
+          <div class="form-field">
+            <label>Anaesthetist</label>
+            <input type="text" id="fl_anaesthetist" placeholder="e.g. Dr Al-Rashid">
+          </div>
+        </div>
+
+        <!-- Attending team -->
+        <div class="section-divider">Attending team</div>
+        <div class="form-row" style="margin-top:10px;">
+          <div class="form-field">
+            <label>Midwife / nurse</label>
+            <input type="text" id="fl_midwife" placeholder="e.g. Sister Fatima">
+          </div>
+          <div class="form-field">
+            <label>Obstetrician</label>
+            <input type="text" id="fl_obstetrician" placeholder="e.g. Dr Hassan">
+          </div>
+        </div>
+
+        <!-- Delivery outcome — filled after delivery -->
+        <div class="section-divider">Delivery outcome <span style="font-size:0.75rem;font-weight:400;color:var(--ink-mute);">(fill after delivery)</span></div>
+        <div class="form-row" style="margin-top:10px;">
+          <div class="form-field">
+            <label>Mode of delivery</label>
+            <select id="fl_modeDelivery">
+              <option value="">Pending…</option>
+              <option value="SVD">SVD (spontaneous vaginal)</option>
+              <option value="Ventouse">Ventouse</option>
+              <option value="Forceps">Forceps</option>
+              <option value="Emergency LSCS">Emergency LSCS</option>
+              <option value="Elective LSCS">Elective LSCS</option>
+            </select>
+          </div>
+          <div class="form-field">
+            <label>Time of delivery</label>
+            <input type="time" id="fl_deliveryTime">
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-field">
+            <label>Baby weight (g)</label>
+            <input type="number" id="fl_babyWeight" placeholder="e.g. 3200" min="300" max="6000">
+          </div>
+          <div class="form-field">
+            <label>APGAR 1 min / 5 min</label>
+            <input type="text" id="fl_apgar" placeholder="e.g. 8/9">
+          </div>
+          <div class="form-field">
+            <label>Baby sex</label>
+            <select id="fl_babySex">
+              <option value="">—</option>
+              <option value="Girl">Girl</option>
+              <option value="Boy">Boy</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-field">
+          <label>Third stage / placenta</label>
+          <input type="text" id="fl_thirdStage" placeholder="e.g. Active management · placenta complete · EBL 200ml">
+        </div>
+        <div class="form-field">
+          <label>Perineal trauma</label>
+          <input type="text" id="fl_perineum" placeholder="e.g. 2nd degree tear · sutured">
+        </div>
+
+        <div class="form-field" style="margin-top:8px;">
+          <button type="button" id="fl_transferPostnatal" class="btn-primary" style="width:100%;background:var(--purple);border-color:var(--purple);">
+            🔀 Delivery complete — Transfer to Postnatal Ward
+          </button>
+        </div>
       </div>
 
       <div id="fieldsGynae" style="display:none;">

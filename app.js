@@ -39,16 +39,23 @@
 
     if(s.wardOrder.length === 0){
       var defaults = [
-        { id: "ward_a", name: "Ward A" },
-        { id: "ward_b", name: "Ward B" },
-        { id: "ward_c", name: "Ward C" },
-        { id: "ward_d", name: "Ward D" },
-        { id: "ward_e", name: "Ward E" }
+        { id: "ward_a",      name: "Ward A" },
+        { id: "ward_b",      name: "Ward B" },
+        { id: "ward_c",      name: "Ward C" },
+        { id: "ward_d",      name: "Ward D" },
+        { id: "ward_e",      name: "Ward E" },
+        { id: "ward_labour", name: "🤱 Labour Room", isLabourWard: true }
       ];
       defaults.forEach(function(d){
         s.wardOrder.push(d.id);
-        s.wards[d.id] = { name: d.name, rooms: {}, roomConfig: {} };
+        s.wards[d.id] = { name: d.name, rooms: {}, roomConfig: {}, isLabourWard: d.isLabourWard || false };
       });
+    }
+
+    // Ensure existing deployments get the Labour Room added if missing
+    if(!s.wards["ward_labour"]){
+      s.wardOrder.push("ward_labour");
+      s.wards["ward_labour"] = { name: "🤱 Labour Room", rooms: {}, roomConfig: {}, isLabourWard: true };
     }
 
     if(!Array.isArray(s.consultants)) s.consultants = [];
@@ -657,6 +664,11 @@
     if(grid) grid.classList.add("fading");
     setTimeout(function(){
       activeWardId = id;
+      // Pre-select Labour type when switching to the Labour Room
+      var w = state.wards[id];
+      if(w && (w.isLabourWard || id === "ward_labour")){
+        selectedType = "labour";
+      }
       render();
       if(grid){ grid.classList.remove("fading"); }
     }, 120);
@@ -1883,7 +1895,8 @@
       if(!w) return;
       var occ = getWardOccupancy(id);
       var tab = document.createElement("div");
-      tab.className = "ward-tab" + (id===activeWardId ? " active" : "");
+      var isLabour = w.isLabourWard || id === "ward_labour";
+      tab.className = "ward-tab" + (id===activeWardId ? " active" : "") + (isLabour ? " labour-ward" : "");
       tab.innerHTML = escapeHtml(w.name) + '<span class="ward-tab-count">'+occ.occ+'/'+occ.total+'</span>';
       tab.onclick = (function(wid){ return function(){ _origSwitchWard(wid); }; })(id);
       wardTabsEl.appendChild(tab);
@@ -1918,7 +1931,7 @@
     }
   }
 
-  var TYPE_LABEL = { antenatal:"Antenatal", postnatal:"Postnatal", gynae:"Gynae" };
+  var TYPE_LABEL = { antenatal:"Antenatal", postnatal:"Postnatal", gynae:"Gynae", labour:"Labour" };
   var ACUITY_LABEL = { stable:"Stable", review:"Needs Review", urgent:"Urgent" };
 
   function render(){
@@ -2198,6 +2211,88 @@
     html += '<div class="patient-name-row compact-show"><span class="pname">'+escapeHtml(patient.name || "Unnamed")+'</span>'+(patient.age?'<span class="meta">'+escapeHtml(patient.age)+'</span>':'')+'</div>';
     html += '<div class="field compact-show"><label>Diagnosis</label><div class="value">'+(patient.diagnosis?escapeHtml(patient.diagnosis):'<span class="empty-val">Not recorded</span>')+'</div></div>';
 
+    // ── Labour room card ──────────────────────────────────────
+    if(patient.type === "labour" && patient.labourData){
+      var ld = patient.labourData;
+
+      // Gestation live from LMP
+      var labGA = ld.lmp ? calcGestationFromLMP(ld.lmp) : (ld.gestation || "");
+      if(labGA || ld.gravida){
+        html += '<div class="field"><label>Gestation / Gravida</label><div class="value">' +
+          (labGA ? escapeHtml(labGA) : "") +
+          (ld.gravida ? " &nbsp;·&nbsp; <strong>"+escapeHtml(ld.gravida)+"</strong>" : "") +
+          '</div></div>';
+      }
+
+      // Latest partograph reading
+      if(ld.partograph && ld.partograph.length){
+        var sorted = ld.partograph.slice().sort(function(a,b){ return (b.time||"").localeCompare(a.time||""); });
+        var latest = sorted[0];
+        var pct    = Math.round((parseFloat(latest.cm||0)/10)*100);
+        var pCol   = pct>=100?"var(--red)":pct>=70?"var(--amber)":"var(--accent)";
+        html += '<div class="field"><label>Cervix <span style="color:var(--ink-mute);font-weight:400;">@ '+escapeHtml(latest.time||"?")+'</span></label>' +
+          '<div class="value">' +
+          '<strong style="font-size:1.1rem;">'+escapeHtml(String(latest.cm))+'</strong> cm' +
+          (latest.station ? ' &nbsp;·&nbsp; Station '+escapeHtml(latest.station) : '') +
+          '<div style="height:5px;width:100%;background:var(--line);border-radius:3px;margin-top:4px;">' +
+          '<div style="height:5px;width:'+pct+'%;background:'+pCol+';border-radius:3px;"></div>' +
+          '</div></div></div>';
+      }
+
+      // CTG status — colour-coded
+      if(ld.ctgClass){
+        var ctgCol = ld.ctgClass==="Normal"||ld.ctgClass==="Reactive" ? "var(--accent)"
+                   : ld.ctgClass==="Pathological"                     ? "var(--red)"
+                   : "var(--amber)";
+        html += '<div class="field"><label>CTG</label><div class="value" style="color:'+ctgCol+';font-weight:700;">'+
+          escapeHtml(ld.ctgClass)+
+          (ld.fhr ? ' &nbsp;·&nbsp; <span style="color:var(--ink);font-weight:400;">FHR '+escapeHtml(ld.fhr)+'bpm</span>' : '')+
+          (ld.ctgTime ? ' <span style="color:var(--ink-mute);font-weight:400;font-size:0.78rem;">@ '+escapeHtml(ld.ctgTime)+'</span>' : '')+
+          '</div></div>';
+      }
+
+      // Contractions
+      if(ld.ctx){
+        html += '<div class="field"><label>Contractions</label><div class="value">'+
+          escapeHtml(ld.ctx)+'/10 min'+
+          (ld.ctxDur ? ' · '+escapeHtml(ld.ctxDur)+'s' : '')+
+          (ld.oxytocin ? ' · Oxytocin '+escapeHtml(ld.oxytocin) : '')+
+          '</div></div>';
+      }
+
+      // Liquor — highlight if meconium
+      if(ld.liquor){
+        var liqCol = ld.liquor.indexOf("meconium")!==-1||ld.liquor.indexOf("Blood")!==-1 ? "var(--red)" : "var(--ink)";
+        html += '<div class="field"><label>Liquor</label><div class="value" style="color:'+liqCol+';font-weight:'+(liqCol!=="var(--ink)"?"700":"400")+';">'+escapeHtml(ld.liquor)+'</div></div>';
+      }
+
+      // Analgesia
+      if(ld.analgesia){
+        html += '<div class="field"><label>Analgesia</label><div class="value">'+escapeHtml(ld.analgesia)+'</div></div>';
+      }
+
+      // Delivery outcome (if done)
+      if(ld.modeDelivery){
+        html += '<div class="field" style="background:var(--accent-soft);border-radius:6px;padding:5px 8px;">' +
+          '<label style="color:var(--accent);">✅ Delivered</label>' +
+          '<div class="value"><strong>'+escapeHtml(ld.modeDelivery)+'</strong>'+
+          (ld.deliveryTime ? ' @ '+escapeHtml(ld.deliveryTime) : '')+
+          (ld.babyWeight ? ' · '+escapeHtml(ld.babyWeight)+'g' : '')+
+          (ld.babySex ? ' · '+escapeHtml(ld.babySex) : '')+
+          (ld.apgar ? ' · APGAR '+escapeHtml(ld.apgar) : '')+
+          '</div></div>';
+      }
+
+      // Attending team
+      if(ld.midwife || ld.obstetrician){
+        html += '<div class="field"><label>Team</label><div class="value" style="font-size:0.78rem;">'+
+          (ld.midwife ? '👩‍⚕️ '+escapeHtml(ld.midwife) : '')+
+          (ld.midwife && ld.obstetrician ? ' &nbsp;·&nbsp; ' : '')+
+          (ld.obstetrician ? '🩺 '+escapeHtml(ld.obstetrician) : '')+
+          '</div></div>';
+      }
+    }
+
     // EDD + Gestation for antenatal patients
     // Gestation recalculates live from LMP every render (accurate to today)
     if(patient.type === "antenatal" && (patient.lmp || patient.gestation || patient.edd)){
@@ -2422,9 +2517,11 @@
     var fa = document.getElementById("fieldsAntenatal");
     var fp = document.getElementById("fieldsPostnatal");
     var fg = document.getElementById("fieldsGynae");
+    var fl = document.getElementById("fieldsLabour");
     if(fa) fa.style.display = type==="antenatal" ? "block" : "none";
     if(fp) fp.style.display = type==="postnatal" ? "block" : "none";
-    if(fg) fg.style.display = type==="gynae" ? "block" : "none";
+    if(fg) fg.style.display = type==="gynae"      ? "block" : "none";
+    if(fl) fl.style.display = type==="labour"     ? "block" : "none";
   }
   document.querySelectorAll("#typeToggle .type-btn").forEach(function(b){
     b.onclick = function(){ setTypeUI(b.dataset.type); };
@@ -2438,12 +2535,21 @@
     b.onclick = function(){ setAcuityUI(b.dataset.acuity); };
   });
 
+  var _currentRoom = null, _currentBed = null;
+
   function openPatientModal(room, bed, patient){
     try {
+    _currentRoom = room; _currentBed = bed;
     currentBedForModal = {room:room, bed:bed};
     var _modalTitle = document.getElementById("modalTitle");
     if(_modalTitle) _modalTitle.textContent = room + bed + (patient ? " — Edit" : " — New Patient");
-    setTypeUI(patient ? patient.type : "antenatal");
+    // Default to "labour" type when admitting a new patient from the Labour Room ward
+    var _defaultType = "antenatal";
+    if(!patient){
+      var _curW = state.wards[activeWardId];
+      if(_curW && (_curW.isLabourWard || activeWardId === "ward_labour")) _defaultType = "labour";
+    }
+    setTypeUI(patient ? patient.type : _defaultType);
     setAcuityUI(patient ? patient.acuity : "stable");
 
     var chk = patient && patient.checklist ? patient.checklist : {};
@@ -2564,6 +2670,213 @@
     setVal("f_procedure", patient ? patient.procedure : "");
     setVal("f_drains", patient ? patient.drains : "");
     setVal("f_mobilisation", patient ? patient.mobilisation : "");
+
+    /* ── Labour fields ─────────────────────────────────────── */
+    (function(){
+      var lf = patient && patient.labourData ? patient.labourData : {};
+
+      function lSet(id, val){ var el=document.getElementById(id); if(el) el.value = val||""; }
+
+      lSet("fl_lmp",          lf.lmp);
+      lSet("fl_edd",          lf.edd);
+      lSet("fl_gestation",    lf.gestation);
+      lSet("fl_gravida",      lf.gravida);
+      lSet("fl_onset",        lf.onset);
+      lSet("fl_membranes",    lf.membranes);
+      lSet("fl_romTime",      lf.romTime);
+      lSet("fl_liquor",       lf.liquor);
+      lSet("fl_ctgTime",      lf.ctgTime);
+      lSet("fl_ctgClass",     lf.ctgClass);
+      lSet("fl_fhr",          lf.fhr);
+      lSet("fl_ctx",          lf.ctx);
+      lSet("fl_ctxDur",       lf.ctxDur);
+      lSet("fl_oxytocin",     lf.oxytocin);
+      lSet("fl_analgesia",    lf.analgesia);
+      lSet("fl_anaesthetist", lf.anaesthetist);
+      lSet("fl_midwife",      lf.midwife);
+      lSet("fl_obstetrician", lf.obstetrician);
+      lSet("fl_modeDelivery", lf.modeDelivery);
+      lSet("fl_deliveryTime", lf.deliveryTime);
+      lSet("fl_babyWeight",   lf.babyWeight);
+      lSet("fl_apgar",        lf.apgar);
+      lSet("fl_babySex",      lf.babySex);
+      lSet("fl_thirdStage",   lf.thirdStage);
+      lSet("fl_perineum",     lf.perineum);
+
+      // ── LMP → auto-fill gestation + EDD ──
+      var flLmp  = document.getElementById("fl_lmp");
+      var flEdd  = document.getElementById("fl_edd");
+      var flGest = document.getElementById("fl_gestation");
+      var flPrev = document.getElementById("fl_lmp_preview");
+
+      function updateLabourFromLMP(){
+        var lmpVal = flLmp ? flLmp.value : "";
+        if(!lmpVal) return;
+        var ga  = calcGestationFromLMP(lmpVal);
+        var edd = calcEDDfromLMP(lmpVal);
+        if(ga && flGest && (!flGest.value || flGest.dataset.autoFilled==="1")){
+          flGest.value = ga; flGest.dataset.autoFilled = "1";
+        }
+        if(edd && flEdd && !flEdd.value) flEdd.value = edd;
+        if(flPrev) flPrev.textContent = ga ? "→ Gestation: " + ga : "⚠️ Date out of range";
+      }
+      if(flLmp){ flLmp.onchange = updateLabourFromLMP; if(flLmp.value) updateLabourFromLMP(); }
+      if(flGest) flGest.addEventListener("input", function(){ flGest.dataset.autoFilled=""; });
+
+      // ── Partograph entries display ──
+      var _partographData = (lf.partograph || []).slice(); // copy
+
+      function renderPartograph(){
+        var el = document.getElementById("partographEntries");
+        if(!el) return;
+        if(!_partographData.length){
+          el.innerHTML = '<div style="color:var(--ink-mute);font-size:0.8rem;padding:4px 0;">No readings yet.</div>';
+          return;
+        }
+        // Sort by time string
+        var sorted = _partographData.slice().sort(function(a,b){ return (a.time||"").localeCompare(b.time||""); });
+        var rows = sorted.map(function(r, i){
+          var bar = "";
+          if(r.cm !== undefined){
+            var pct = Math.round((parseFloat(r.cm)/10)*100);
+            var col = pct>=100 ? "var(--red)" : pct>=70 ? "var(--amber)" : "var(--accent)";
+            bar = '<div style="height:6px;width:'+pct+'%;background:'+col+';border-radius:3px;margin-top:3px;"></div>';
+          }
+          return '<div style="display:flex;align-items:center;gap:10px;padding:5px 0;border-bottom:1px solid var(--line);font-size:0.82rem;">' +
+            '<span style="font-weight:700;min-width:46px;">'+escapeHtml(r.time||"—")+'</span>' +
+            '<span><strong>'+escapeHtml(String(r.cm||"?"))+'</strong> cm</span>' +
+            (r.station ? '<span style="color:var(--ink-mute);">Station '+escapeHtml(r.station)+'</span>' : '') +
+            '<div style="flex:1;">'+bar+'</div>' +
+            '<button type="button" data-pidx="'+i+'" style="background:none;border:none;color:var(--red);cursor:pointer;font-size:0.85rem;padding:0 4px;">✕</button>' +
+            '</div>';
+        }).join("");
+        el.innerHTML = rows;
+        el.querySelectorAll("[data-pidx]").forEach(function(btn){
+          btn.onclick = function(){
+            _partographData.splice(parseInt(btn.dataset.pidx),1);
+            renderPartograph();
+          };
+        });
+      }
+      renderPartograph();
+
+      // Auto-escalate to Urgent when CTG is Pathological
+      var flCtgClass = document.getElementById("fl_ctgClass");
+      if(flCtgClass){
+        flCtgClass.addEventListener("change", function(){
+          if(flCtgClass.value === "Pathological"){
+            setAcuityUI("urgent");
+            showToast("🔴 Pathological CTG — acuity set to Urgent");
+          }
+        });
+      }
+
+      var flAddVx = document.getElementById("fl_addVx");
+      if(flAddVx){
+        flAddVx.onclick = function(){
+          var t  = (document.getElementById("fl_vxTime")||{}).value;
+          var cm = (document.getElementById("fl_vxCm")||{}).value;
+          var st = (document.getElementById("fl_station")||{}).value;
+          if(!cm){ showToast("Enter dilation (cm) before adding."); return; }
+          if(!t){ t = new Date().toTimeString().slice(0,5); }
+          _partographData.push({ time:t, cm:parseFloat(cm), station:st });
+          var el1=document.getElementById("fl_vxTime"); if(el1) el1.value="";
+          var el2=document.getElementById("fl_vxCm");   if(el2) el2.value="";
+          var el3=document.getElementById("fl_station"); if(el3) el3.value="";
+          renderPartograph();
+        };
+      }
+
+      // Expose partograph data to save handler via closure
+      window._currentPartographData = _partographData;
+
+      // ── Transfer to Postnatal button ──
+      var txBtn = document.getElementById("fl_transferPostnatal");
+      if(txBtn){
+        txBtn.onclick = function(){
+          // Validate delivery details
+          var mode = (document.getElementById("fl_modeDelivery")||{}).value;
+          if(!mode){ showToast("⚠️ Please select mode of delivery before transferring."); return; }
+
+          // Find the postnatal ward (first ward that is not labour room)
+          var postnatalWardId = null;
+          state.wardOrder.forEach(function(id){
+            if(!postnatalWardId && id !== "ward_labour" && !state.wards[id].isLabourWard){
+              postnatalWardId = id;
+            }
+          });
+          if(!postnatalWardId){ showToast("No postnatal ward found. Add a ward first."); return; }
+
+          // Find first empty bed in postnatal ward
+          var postnatalWard = state.wards[postnatalWardId];
+          var targetBed = null;
+          var _prc = postnatalWard.roomCount || 19;
+          outer: for(var r=1; r<=_prc; r++){
+            for(var bi=0; bi<["A","B"].length; bi++){
+              var b = ["A","B"][bi];
+              var bk = r+b;
+              if(b==="B" && !(postnatalWard.roomConfig&&postnatalWard.roomConfig[r]&&postnatalWard.roomConfig[r].hasB) && !postnatalWard.rooms[bk]) continue;
+              if(!postnatalWard.rooms[bk]){ targetBed = bk; break outer; }
+            }
+          }
+          if(!targetBed){ showToast("⚠️ No empty beds in "+postnatalWard.name+". Transfer manually."); return; }
+
+          showConfirm(
+            "🔀 Transfer to Postnatal",
+            "Transfer "+escapeHtml(patient ? patient.name : "patient")+" to "+postnatalWard.name+" Bed "+targetBed+" as postnatal?",
+            function(){
+              // Save the modal first to capture latest labour data
+              var saveBtn = document.getElementById("savePatientModal");
+              if(saveBtn) saveBtn.click();
+
+              // Schedule transfer after save (100ms delay)
+              setTimeout(function(){
+                var labWard = state.wards["ward_labour"];
+                var src = labWard ? labWard.rooms[bedKey(_currentRoom, _currentBed)] : null;
+                if(!src) return;
+
+                var deliveryTime  = (document.getElementById("fl_deliveryTime")||{}).value || "";
+                var babyWeight    = (document.getElementById("fl_babyWeight")||{}).value   || "";
+                var apgar         = (document.getElementById("fl_apgar")||{}).value        || "";
+                var babySex       = (document.getElementById("fl_babySex")||{}).value      || "";
+                var modeOfDel     = (document.getElementById("fl_modeDelivery")||{}).value || "";
+
+                // Build postnatal patient record
+                postnatalWard.rooms[targetBed] = Object.assign({}, src, {
+                  type:            "postnatal",
+                  acuity:          src.acuity === "urgent" ? "urgent" : "stable",
+                  transferredFrom: "Labour Room",
+                  transferredAt:   nowISO(),
+                  transferredBy:   getStaffName()||"Staff",
+                  modeOfDelivery:  modeOfDel,
+                  deliveryTime:    deliveryTime,
+                  babyWeight:      babyWeight,
+                  apgar:           apgar,
+                  babySex:         babySex,
+                  history:         (src.history||[]).concat([{
+                    time:      nowISO(),
+                    type:      "transfer",
+                    updatedBy: getStaffName()||"Staff",
+                    situation: "Delivered — "+modeOfDel+(babyWeight?" · Baby "+babyWeight+"g":"")+(apgar?" · APGAR "+apgar:""),
+                    plan:      "Transferred to postnatal care"
+                  }])
+                });
+
+                // Clear labour room bed
+                delete labWard.rooms[bedKey(_currentRoom, _currentBed)];
+
+                hodLog("transfer", "Labour→Postnatal: "+(src.name||"patient")+" → "+postnatalWard.name+" Bed "+targetBed+" ("+modeOfDel+")", "Labour Room");
+                saveState();
+                document.getElementById("patientOverlay").classList.remove("show");
+                showToast("✓ "+escapeHtml(src.name||"Patient")+" transferred to "+postnatalWard.name+" Bed "+targetBed);
+                render();
+              }, 150);
+            }
+          );
+        };
+      }
+    })();
+
     // Both labs fields (f_labs for antenatal/gynae, f_labs_general for postnatal)
     // store to the same patient.labs property. Populate both so whichever tab
     // is visible always shows the current value.
@@ -2643,6 +2956,38 @@
         drains: getVal("f_drains"),
         mobilisation: getVal("f_mobilisation"),
         general: getVal("f_general"),
+        // Labour fields — only saved when type === "labour"
+        labourData: selectedType === "labour" ? (function(){
+          function lGet(id){ var el=document.getElementById(id); return el ? el.value : ""; }
+          return {
+            lmp:          lGet("fl_lmp"),
+            edd:          lGet("fl_edd"),
+            gestation:    lGet("fl_gestation"),
+            gravida:      lGet("fl_gravida"),
+            onset:        lGet("fl_onset"),
+            membranes:    lGet("fl_membranes"),
+            romTime:      lGet("fl_romTime"),
+            liquor:       lGet("fl_liquor"),
+            ctgTime:      lGet("fl_ctgTime"),
+            ctgClass:     lGet("fl_ctgClass"),
+            fhr:          lGet("fl_fhr"),
+            ctx:          lGet("fl_ctx"),
+            ctxDur:       lGet("fl_ctxDur"),
+            oxytocin:     lGet("fl_oxytocin"),
+            analgesia:    lGet("fl_analgesia"),
+            anaesthetist: lGet("fl_anaesthetist"),
+            midwife:      lGet("fl_midwife"),
+            obstetrician: lGet("fl_obstetrician"),
+            modeDelivery: lGet("fl_modeDelivery"),
+            deliveryTime: lGet("fl_deliveryTime"),
+            babyWeight:   lGet("fl_babyWeight"),
+            apgar:        lGet("fl_apgar"),
+            babySex:      lGet("fl_babySex"),
+            thirdStage:   lGet("fl_thirdStage"),
+            perineum:     lGet("fl_perineum"),
+            partograph:   window._currentPartographData || []
+          };
+        })() : (existing ? existing.labourData : undefined),
         // Pick the labs field that matches the currently selected patient type.
         // Both fields write to patient.labs; using the active type avoids the
         // "last writer wins" bug where switching tabs would blank the value.
