@@ -7,7 +7,7 @@
 */
 
 // v3.7 — UI redesign, Labour Room, PWA install fix
-const CACHE_NAME = 'ward-board-v3.7.3';
+const CACHE_NAME = 'ward-board-v3.7.4';
 
 // Use absolute paths so SW works correctly under /ward-board/ scope on GitHub Pages
 const BASE = '/ward-board';
@@ -20,20 +20,20 @@ const STATIC_ASSETS = [
   BASE + '/favicon.ico',
   BASE + '/firebase-sync.js',
   // PWA icons
-  BASE + '/icons/icon.svg',
-  BASE + '/icons/icon-32.png',
-  BASE + '/icons/icon-48.png',
-  BASE + '/icons/icon-72.png',
-  BASE + '/icons/icon-96.png',
-  BASE + '/icons/icon-128.png',
-  BASE + '/icons/icon-144.png',
-  BASE + '/icons/icon-152.png',
-  BASE + '/icons/icon-180.png',
-  BASE + '/icons/icon-192.png',
-  BASE + '/icons/icon-256.png',
-  BASE + '/icons/icon-512.png',
-  BASE + '/icons/screenshot-mobile.png',
-  BASE + '/icons/screenshot-desktop.png',
+  BASE + '/icon.svg',
+  BASE + '/icon-32.png',
+  BASE + '/icon-48.png',
+  BASE + '/icon-72.png',
+  BASE + '/icon-96.png',
+  BASE + '/icon-128.png',
+  BASE + '/icon-144.png',
+  BASE + '/icon-152.png',
+  BASE + '/icon-180.png',
+  BASE + '/icon-192.png',
+  BASE + '/icon-256.png',
+  BASE + '/icon-512.png',
+  BASE + '/screenshot-mobile.png',
+  BASE + '/screenshot-desktop.png',
   // Firebase SDK (cached from CDN)
   'https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js',
   'https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js',
@@ -130,8 +130,8 @@ self.addEventListener('push', function(event) {
 
   var options = {
     body:    data.body    || 'Ward update',
-    icon:    data.icon    || './icons/icon-192.png',
-    badge:   data.badge   || './icons/icon-192.png',
+    icon:    data.icon    || './icon-192.png',
+    badge:   data.badge   || './icon-192.png',
     tag:     data.tag     || 'ward-board',
     data:    data.data    || {},
     vibrate: [100, 50, 100],
