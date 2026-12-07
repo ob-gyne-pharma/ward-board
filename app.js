@@ -622,13 +622,13 @@
         '<span class="seg-n">'+total+'</span><span class="seg-l">Total</span>' +
       '</div>' +
       '<div class="acuity-seg seg-urgent'+(activeAcuityFilter==="urgent"?" active":"")+'" id="segUrgent">' +
-        '<span class="seg-n">'+urgentCount+'</span><span class="seg-l">🔴 Urgent</span>' +
+        '<span class="acuity-dot-sm urgent"></span><span class="seg-n">'+urgentCount+'</span><span class="seg-l">Urgent</span>' +
       '</div>' +
       '<div class="acuity-seg seg-review'+(activeAcuityFilter==="review"?" active":"")+'" id="segReview">' +
-        '<span class="seg-n">'+reviewCount+'</span><span class="seg-l">🟡 Review</span>' +
+        '<span class="acuity-dot-sm review"></span><span class="seg-n">'+reviewCount+'</span><span class="seg-l">Review</span>' +
       '</div>' +
       '<div class="acuity-seg seg-stable'+(activeAcuityFilter==="stable"?" active":"")+'" id="segStable">' +
-        '<span class="seg-n">'+stableCount+'</span><span class="seg-l">🟢 Stable</span>' +
+        '<span class="acuity-dot-sm stable"></span><span class="seg-n">'+stableCount+'</span><span class="seg-l">Stable</span>' +
       '</div>';
     var acts = {segTotal:"", segUrgent:"urgent", segReview:"review", segStable:"stable"};
     Object.keys(acts).forEach(function(id){
@@ -2140,19 +2140,14 @@
       return card;
     }
 
-    // Occupied card — tags LEFT-aligned under bed number
+    // Occupied card — redesigned header
     var overdueBadge = isOverdue(patient) ? '<span class="overdue-badge">⏰ Overdue</span>' : '';
-    var losTag = patient.admitted ? '<span class="tag" style="background:var(--amber-soft);color:var(--amber);">'+calcLengthOfStay(patient.admitted)+'</span>' : '';
+    var los = patient.admitted ? calcLengthOfStay(patient.admitted) : '';
     top.innerHTML =
-      '<div class="bed-top-left">' +
-        '<div class="bed-num">Bed '+room+bed+'</div>' +
-        '<div class="tag-row">' +
-          '<span class="tag acuity-'+patient.acuity+'">'+(ACUITY_LABEL[patient.acuity]||"Stable")+'</span>' +
-          '<span class="tag type-'+patient.type+'">'+(TYPE_LABEL[patient.type]||"Antenatal")+'</span>' +
-          (patient.unit?'<span class="tag unit-tag">'+escapeHtml(patient.unit)+'</span>':'') +
-          losTag +
-        '</div>' +
-        (overdueBadge||'') +
+      '<div class="bed-num">BED '+room+bed+'</div>' +
+      '<div style="display:flex;align-items:center;gap:5px;">' +
+        (los ? '<span style="font-size:0.65rem;color:var(--ink-mute);">'+escapeHtml(los)+'</span>' : '') +
+        '<span class="bed-acuity-dot '+(patient.acuity||'stable')+'"></span>' +
       '</div>';
     card.appendChild(top);
 
@@ -2208,8 +2203,17 @@
       var nrOverdue = isOverdue(patient);
       html += '<div style="font-size:0.7rem;padding:3px 9px;border-radius:6px;margin-bottom:4px;font-weight:600;background:'+(nrOverdue?'var(--red-soft)':'var(--amber-soft)')+';color:'+(nrOverdue?'var(--red)':'var(--amber)')+';">⏰ Review: '+nrStr+'</div>';
     }
+    // Patient name + age
     html += '<div class="patient-name-row compact-show"><span class="pname">'+escapeHtml(patient.name || "Unnamed")+'</span>'+(patient.age?'<span class="meta">'+escapeHtml(patient.age)+'</span>':'')+'</div>';
+    // Diagnosis
     html += '<div class="field compact-show"><label>Diagnosis</label><div class="value">'+(patient.diagnosis?escapeHtml(patient.diagnosis):'<span class="empty-val">Not recorded</span>')+'</div></div>';
+    // Type + acuity pill tags (now below name instead of in header)
+    html += '<div class="tag-row">' +
+      '<span class="tag type-'+patient.type+'">'+(TYPE_LABEL[patient.type]||"Antenatal")+'</span>' +
+      '<span class="tag acuity-'+patient.acuity+'">'+(ACUITY_LABEL[patient.acuity]||"Stable")+'</span>' +
+      (patient.unit ? '<span class="tag unit-tag">'+escapeHtml(patient.unit)+'</span>' : '') +
+      (overdueBadge||'') +
+    '</div>';
 
     // ── Labour room card ──────────────────────────────────────
     if(patient.type === "labour" && patient.labourData){
@@ -4485,8 +4489,48 @@
   window.addEventListener("beforeinstallprompt", function(e){
     e.preventDefault();
     _deferredInstallPrompt = e;
+    // Show "Install App" button in modal
     var btn = document.getElementById("installAppBtn");
     if(btn) btn.style.display = "inline-block";
+    // Show install option in overflow menu
+    var ob = document.getElementById("overflowInstallBtn");
+    if(ob) ob.style.display = "block";
+  });
+
+  // Wire overflow install button
+  (function(){
+    var ob = document.getElementById("overflowInstallBtn");
+    if(!ob) return;
+    ob.onclick = function(){
+      document.getElementById("overflowMenu").style.display = "none";
+      if(_deferredInstallPrompt){
+        _deferredInstallPrompt.prompt();
+        _deferredInstallPrompt.userChoice.then(function(r){
+          if(r.outcome === "accepted"){
+            ob.style.display = "none";
+            showToast("✓ Ward Board installed!");
+          }
+          _deferredInstallPrompt = null;
+        });
+      } else {
+        // iOS or already installed — show the install banner
+        showInstallBanner();
+      }
+    };
+    // On iOS, always show the option since there's no beforeinstallprompt
+    if(isIOS() && !isStandalone()){
+      ob.style.display = "block";
+      ob.textContent = "📲 Add to Home Screen";
+    }
+  })();
+
+  // Hide install button once app is installed
+  window.addEventListener("appinstalled", function(){
+    var ob = document.getElementById("overflowInstallBtn");
+    if(ob) ob.style.display = "none";
+    var btn = document.getElementById("installAppBtn");
+    if(btn) btn.style.display = "none";
+    showToast("✓ Ward Board installed successfully!");
   });
 
   /* Update bell button appearance for all staff */
@@ -4651,6 +4695,44 @@
   window.addEventListener("online",  function(){ window.setOfflineBanner(false); });
   window.addEventListener("offline", function(){ window.setOfflineBanner(true); });
   if(!navigator.onLine) setOfflineBanner(true);
+
+  /* ── Dark mode toggle ───────────────────────────────────────
+     Persists user's preference to localStorage.
+     Respects OS preference if no manual override.
+  ──────────────────────────────────────────────────────────── */
+  (function(){
+    var THEME_KEY = "wb_theme";
+    var btn = document.getElementById("darkModeToggle");
+
+    function applyTheme(theme){
+      document.documentElement.setAttribute("data-theme", theme);
+      localStorage.setItem(THEME_KEY, theme);
+      if(btn) btn.textContent = theme === "dark" ? "☀️ Light mode" : "🌙 Dark mode";
+    }
+
+    function getInitialTheme(){
+      var saved = localStorage.getItem(THEME_KEY);
+      if(saved) return saved;
+      return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+    }
+
+    applyTheme(getInitialTheme());
+
+    if(btn){
+      btn.onclick = function(){
+        var current = document.documentElement.getAttribute("data-theme") || "light";
+        applyTheme(current === "dark" ? "light" : "dark");
+        document.getElementById("overflowMenu").style.display = "none";
+      };
+    }
+
+    // Follow OS preference changes if no manual override
+    window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", function(e){
+      if(!localStorage.getItem(THEME_KEY)){
+        applyTheme(e.matches ? "dark" : "light");
+      }
+    });
+  })();
 
   /* ── Notification permission nudge ─────────────────────────
      Shows a soft banner prompting the user to enable browser

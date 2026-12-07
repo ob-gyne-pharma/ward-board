@@ -262,49 +262,97 @@
   .add-bedb-btn:hover { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); }
 
   /* ── Bed card ──────────────────────────────────────────────── */
+  /* ── Bed card — redesigned ─────────────────────────────── */
   .bed-card {
     background: var(--card);
-    border: 1px solid var(--line);
-    border-radius: var(--r-lg);
-    overflow: hidden; display: flex; flex-direction: column;
-    transition: box-shadow 0.15s;
+    border: 0.5px solid var(--line);
+    border-radius: 14px;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    transition: box-shadow 0.18s, transform 0.12s;
+    cursor: pointer;
   }
-  .bed-card:hover { box-shadow: 0 4px 16px rgba(0,0,0,0.07); }
-  .bed-card.empty { background: #fafbfc; border-style: dashed; }
+  .bed-card:hover {
+    box-shadow: 0 6px 20px rgba(0,0,0,0.08);
+    transform: translateY(-1px);
+  }
+  .bed-card:active { transform: translateY(0); }
+  .bed-card.empty {
+    background: var(--paper);
+    border-style: dashed;
+    border-color: var(--line-soft);
+    opacity: 0.75;
+    cursor: pointer;
+  }
+  .bed-card.empty:hover { opacity: 1; }
+
+  /* Acuity left stripe */
+  .bed-card::before {
+    content: ''; display: block;
+    width: 100%; height: 3px;
+    background: var(--line-soft);
+    border-radius: 14px 14px 0 0;
+  }
+  .bed-card.occupied::before    { background: var(--accent); }
+  .bed-card.acuity-urgent::before { background: var(--red); }
+  .bed-card.acuity-review::before { background: var(--amber); }
+  .bed-card.acuity-labour::before { background: #c0286e; }
+
+  /* Urgent glow */
   .bed-card.acuity-urgent {
     border-color: var(--red-mid);
-    box-shadow: 0 0 0 2px rgba(192,41,31,0.18), 0 2px 8px rgba(192,41,31,0.1);
+    box-shadow: 0 0 0 2px rgba(192,41,31,0.14);
   }
   .bed-card.acuity-review {
     border-color: var(--amber-mid);
-    box-shadow: 0 0 0 2px rgba(158,95,6,0.15);
+    box-shadow: 0 0 0 1.5px rgba(158,95,6,0.12);
   }
-
-  /* Coloured left accent stripe */
-  .bed-card::before {
-    content: ''; display: block;
-    width: 100%; height: 4px;
-    background: var(--line-soft);
-  }
-  .bed-card.occupied::before { background: var(--accent); }
-  .bed-card.acuity-urgent::before { background: var(--red); }
-  .bed-card.acuity-review::before { background: var(--amber); }
 
   .bed-top {
-    display: flex; align-items: flex-start; justify-content: space-between;
-    padding: 10px 14px 8px; gap: 8px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 13px 6px;
+    gap: 8px;
   }
   .bed-num {
-    font-size: 1rem; font-weight: 800; color: var(--ink);
-    display: flex; align-items: center; gap: 6px; letter-spacing: -0.01em;
+    font-size: 0.72rem;
+    font-weight: 600;
+    color: var(--ink-mute);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
   }
-  .tag-row { display: flex; gap: 5px; flex-wrap: wrap; align-items: center; }
+
+  /* Acuity dot — top-right of card */
+  .bed-acuity-dot {
+    width: 9px; height: 9px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+  .bed-acuity-dot.stable  { background: var(--accent); }
+  .bed-acuity-dot.review  { background: var(--amber); }
+  .bed-acuity-dot.urgent  { background: var(--red);
+    box-shadow: 0 0 0 3px rgba(226,75,74,0.2);
+    animation: pulse-urgent 1.8s ease-in-out infinite;
+  }
+  @keyframes pulse-urgent {
+    0%,100% { box-shadow: 0 0 0 3px rgba(226,75,74,0.2); }
+    50%      { box-shadow: 0 0 0 6px rgba(226,75,74,0.05); }
+  }
+
+  /* Tags — pill style */
+  .tag-row { display: flex; gap: 4px; flex-wrap: wrap; align-items: center; padding: 0 13px 8px; }
   .tag {
-    font-size: 0.62rem; font-weight: 700; text-transform: uppercase;
-    letter-spacing: 0.05em; padding: 3px 8px; border-radius: 20px;
-    background: var(--line-soft); color: var(--ink-soft);
+    font-size: 0.65rem;
+    font-weight: 600;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: var(--line-soft);
+    color: var(--ink-soft);
+    letter-spacing: 0.02em;
   }
-  .tag.acuity-stable  { background: var(--blue-soft);   color: var(--blue);   }
+  .tag.acuity-stable  { background: var(--accent-soft); color: var(--accent); }
   .tag.acuity-review  { background: var(--amber-soft);  color: var(--amber);  }
   .tag.acuity-urgent  { background: var(--red-soft);    color: var(--red);    }
   .tag.type-antenatal { background: var(--accent-soft); color: var(--accent); }
@@ -392,49 +440,73 @@
   #confirmOverlay { z-index: 500; }
   #roleAssignModal { z-index: 500; }
   .modal {
-    background: var(--card); border-radius: var(--r-xl); width: 100%; max-width: 600px;
-    box-shadow: 0 24px 64px rgba(0,0,0,0.22);
-    margin-top: 16px; border: 1px solid var(--line);
+    background: var(--card);
+    border-radius: 20px;
+    width: 100%; max-width: 620px;
+    box-shadow: 0 32px 80px rgba(0,0,0,0.18);
+    margin-top: 16px;
+    border: 0.5px solid var(--line);
   }
   .modal-head {
     display: flex; align-items: center; justify-content: space-between;
-    padding: 16px 20px; border-bottom: 1px solid var(--line-soft);
+    padding: 18px 22px 14px;
+    border-bottom: 0.5px solid var(--line-soft);
   }
-  .modal-head h2 { font-size: 1rem; margin: 0; font-weight: 700; letter-spacing: -0.01em; }
+  .modal-head h2 {
+    font-size: 1rem; margin: 0;
+    font-weight: 600; letter-spacing: -0.01em;
+  }
   .modal-close {
-    background: var(--paper); color: var(--ink-soft); font-size: 0.9rem;
-    padding: 5px 9px; border-radius: var(--r-sm); border: 1px solid var(--line);
+    background: var(--paper); color: var(--ink-soft); font-size: 0.85rem;
+    padding: 5px 10px; border-radius: 8px;
+    border: 0.5px solid var(--line);
+    transition: background 0.12s, color 0.12s;
   }
   .modal-close:hover { background: var(--red-soft); color: var(--red); }
   .modal-body {
-    padding: 16px 20px; display: flex; flex-direction: column; gap: 12px;
+    padding: 18px 22px;
+    display: flex; flex-direction: column; gap: 14px;
     max-height: calc(85vh - env(safe-area-inset-bottom, 0px) - 120px);
     overflow-y: auto; -webkit-overflow-scrolling: touch;
   }
   .modal-foot {
-    padding: 12px 20px; border-top: 1px solid var(--line-soft);
+    padding: 14px 22px;
+    border-top: 0.5px solid var(--line-soft);
     display: flex; justify-content: flex-end; gap: 8px;
     flex-wrap: wrap; background: var(--paper);
-    border-radius: 0 0 var(--r-xl) var(--r-xl); align-items: center;
+    border-radius: 0 0 20px 20px; align-items: center;
   }
 
-  /* ── Form elements ─────────────────────────────────────────── */
-  .form-field { display: flex; flex-direction: column; gap: 5px; }
-  .form-field label { font-size: 0.74rem; font-weight: 700; color: var(--ink-soft); }
+  /* ── Form elements — redesigned ─────────────────────────── */
+  .form-field { display: flex; flex-direction: column; gap: 4px; }
+  .form-field label {
+    font-size: 0.72rem; font-weight: 600;
+    color: var(--ink-soft); letter-spacing: 0.02em;
+  }
   .form-field textarea,
   .form-field input[type="text"],
+  .form-field input[type="number"],
+  .form-field input[type="date"],
+  .form-field input[type="time"],
   .form-field select {
-    width: 100%; padding: 10px 12px;
-    border: 1.5px solid var(--line); border-radius: var(--r-sm);
-    font-size: 16px; font-family: inherit; resize: vertical;
-    background: #fff !important; color: var(--ink) !important;
+    width: 100%; padding: 9px 12px;
+    border: 0.5px solid var(--line);
+    border-radius: 10px;
+    font-size: 15px; font-family: inherit; resize: vertical;
+    background: var(--paper) !important;
+    color: var(--ink) !important;
+    transition: border-color 0.15s;
   }
   .form-field textarea:focus,
-  .form-field input[type="text"]:focus,
-  .form-field select:focus { border-color: var(--accent); }
-  .form-field textarea { min-height: 56px; }
+  .form-field input:focus,
+  .form-field select:focus {
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-soft);
+  }
+  .form-field textarea { min-height: 60px; }
   .form-row { display: flex; gap: 10px; flex-wrap: wrap; }
-  .form-row .form-field { flex: 1; min-width: 140px; }
+  .form-row .form-field { flex: 1; min-width: 130px; }
 
   .checklist-grid {
     display: flex; gap: 14px; flex-wrap: wrap;
@@ -472,9 +544,10 @@
   .acuity-btn.active.urgent  { border-color: var(--red);   background: var(--red-soft);   color: var(--red); }
 
   .section-divider {
-    font-size: 0.7rem; font-weight: 700; text-transform: uppercase;
-    letter-spacing: 0.06em; color: var(--ink-soft);
-    border-top: 1px solid var(--line-soft); padding-top: 12px; margin-top: 2px;
+    font-size: 0.68rem; font-weight: 600; text-transform: uppercase;
+    letter-spacing: 0.08em; color: var(--ink-mute);
+    border-top: 0.5px solid var(--line-soft);
+    padding-top: 10px; margin-top: 4px;
   }
   .quick-note-banner {
     background: var(--accent-soft); color: var(--accent);
@@ -500,9 +573,18 @@
   table.summary-table th { text-align: left; font-size: 8px; text-transform: uppercase; color: #555; border-bottom: 1px solid #999; padding: 3px 4px; }
   table.summary-table td { border-bottom: 1px solid #ddd; padding: 3px 4px; vertical-align: top; }
   .acuity-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 4px; }
-  .acuity-dot.urgent { background: #c0291f; }
-  .acuity-dot.review { background: #9e5f06; }
-  .acuity-dot.stable { background: #1a5fa8; }
+  .acuity-dot.urgent { background: var(--red); }
+  .acuity-dot.review { background: var(--amber); }
+  .acuity-dot.stable { background: var(--accent); }
+
+  /* Stat bar dots */
+  .acuity-dot-sm {
+    display: inline-block; width: 7px; height: 7px;
+    border-radius: 50%; flex-shrink: 0;
+  }
+  .acuity-dot-sm.urgent { background: var(--red); }
+  .acuity-dot-sm.review { background: var(--amber); }
+  .acuity-dot-sm.stable { background: var(--accent); }
 
   @media print {
     body.printing-summary #grid, body.printing-summary header, body.printing-summary .ward-tabs,
@@ -519,17 +601,42 @@
   @media (max-width: 640px) {
     header { padding: calc(env(safe-area-inset-top) + 8px) 14px 8px; gap: 8px; }
     #clock { display: none; }
-    .toolbar { padding: 8px 12px; flex-direction: column; align-items: stretch; }
-    .filter-row select, .filter-row input { flex: 1; }
+    .toolbar { padding: 8px 12px; flex-direction: column; align-items: stretch; gap: 8px; }
+    .filter-row { flex-wrap: wrap; gap: 6px; }
+    .filter-row select, .filter-row input { flex: 1; min-width: 120px; }
     #grid { padding: 10px; gap: 10px; }
-    .modal-foot { justify-content: stretch; }
+    /* Single column on small screens for better readability */
+    #grid { grid-template-columns: 1fr !important; }
+    .room-group { grid-template-columns: 1fr !important; }
+    /* Modal full-screen on mobile */
+    .overlay { align-items: flex-end; padding: 0; }
+    .modal {
+      max-width: 100%; border-radius: 20px 20px 0 0;
+      margin-top: 0; max-height: 92vh;
+    }
+    .modal-body { max-height: calc(80vh - 120px); }
+    .modal-foot { justify-content: stretch; padding-bottom: calc(14px + env(safe-area-inset-bottom, 0px)); }
     .modal-foot button { flex: 1; }
     .header-actions { gap: 4px; }
     .btn-ghost { padding: 6px 10px; font-size: 0.72rem; }
+    /* Bigger touch targets on bed cards */
+    .bed-card { min-height: 80px; }
+    .bed-card.empty { min-height: 64px; }
+    /* Ward tabs scroll horizontally */
+    .ward-tabs { overflow-x: auto; -webkit-overflow-scrolling: touch; flex-wrap: nowrap; }
+    .ward-tab { white-space: nowrap; flex-shrink: 0; }
+    /* Acuity bar wraps nicely */
+    .acuity-summary-bar { flex-wrap: wrap; }
+    /* Type buttons stack 2×2 */
+    .type-toggle { display: grid; grid-template-columns: 1fr 1fr; }
+    /* Form rows stack on mobile */
+    .form-row { flex-direction: column; }
+    .form-row .form-field { min-width: unset; }
   }
   @media (max-width: 400px) {
-    .brand h1 { max-width: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .brand h1 { max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     #cloudStatus { display: none; }
+    .modal-head h2 { font-size: 0.9rem; }
   }
 
   /* ── Dark mode vars ────────────────────────────────────────── */
@@ -607,7 +714,15 @@
   :root[data-theme="dark"] .ward-tabs { background: var(--header-2); }
   :root[data-theme="dark"] .toolbar { background: var(--card); border-color: var(--line); }
   :root[data-theme="dark"] .bed-card { background: var(--card); border-color: var(--line); }
-  :root[data-theme="dark"] .bed-card.empty { background: #101c28; border-color: #1e2d38; }
+  :root[data-theme="dark"] .bed-card.empty { background: #101c28; border-color: #1e2d38; opacity: 0.8; }
+  :root[data-theme="dark"] .tag.type-labour { background: #3a0a1e; color: #e06090; }
+  :root[data-theme="dark"] .ward-tab.labour-ward { border-color: #e06090; color: #e06090; }
+  :root[data-theme="dark"] .ward-tab.labour-ward:hover { background: #2a0a18; }
+  :root[data-theme="dark"] .ward-tab.labour-ward.active { background: #c0286e; color: #fff; }
+  :root[data-theme="dark"] #notifNudge { background: var(--amber-soft); border-left-color: var(--amber); }
+  :root[data-theme="dark"] .form-field textarea,
+  :root[data-theme="dark"] .form-field input,
+  :root[data-theme="dark"] .form-field select { background: var(--paper) !important; border-color: var(--line); }
   :root[data-theme="dark"] .bed-actions { background: var(--paper); border-color: var(--line); }
   :root[data-theme="dark"] .admit-row { background: var(--paper); border-color: var(--line-soft); }
   :root[data-theme="dark"] .history-entry { background: var(--paper); border-color: var(--line); }
@@ -693,6 +808,7 @@
     user-select: none;
   }
   .acuity-seg:last-child { border-right: none; }
+  .acuity-seg { display: flex; align-items: center; gap: 5px; }
   .acuity-seg .seg-n { font-size: 1.1rem; font-weight: 800; line-height: 1; }
   .acuity-seg .seg-l { font-size: 0.62rem; text-transform: uppercase; letter-spacing: 0.05em; opacity: 0.75; }
   .acuity-seg.seg-urgent { background: var(--red-soft); color: var(--red); }

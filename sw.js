@@ -7,7 +7,7 @@
 
 // v3.5 — bug-fix release (concurrent-write safety, labs unification,
 //         notification nudge, _prevUrgentKeys seed, favicon)
-const CACHE_NAME = 'ward-board-v3.6.0';
+const CACHE_NAME = 'ward-board-v3.7.0';
 const STATIC_ASSETS = [
   './',
   './index.html',
@@ -15,6 +15,20 @@ const STATIC_ASSETS = [
   './app.js',
   './manifest.json',
   './favicon.ico',
+  './firebase-sync.js',
+  // PWA icons — all sizes for install prompt
+  './icons/icon.svg',
+  './icons/icon-32.png',
+  './icons/icon-48.png',
+  './icons/icon-72.png',
+  './icons/icon-96.png',
+  './icons/icon-128.png',
+  './icons/icon-144.png',
+  './icons/icon-152.png',
+  './icons/icon-180.png',
+  './icons/icon-192.png',
+  './icons/icon-256.png',
+  './icons/icon-512.png',
   // Firebase SDK (cached from CDN)
   'https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js',
   'https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js',

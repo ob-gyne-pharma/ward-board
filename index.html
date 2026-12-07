@@ -11,9 +11,19 @@
 <meta name="apple-mobile-web-app-title" content="Ward Board">
 <meta name="application-name" content="Ward Board">
 <meta name="description" content="OB-Gyne Ward Board — patient tracking and handover tool"><rect width='180' height='180' rx='40' fill='%231a2430'/><text x='90' y='125' font-size='100' text-anchor='middle'>🩺</text></svg>">
-  <link rel="manifest" href="manifest.json">
   <link rel="icon" type="image/x-icon" href="favicon.ico">
-  <link rel="apple-touch-icon" href="icons/icon.svg">
+  <link rel="icon" type="image/png" sizes="32x32"  href="icons/icon-32.png">
+  <link rel="icon" type="image/png" sizes="96x96"  href="icons/icon-96.png">
+  <!-- iOS home screen icons — Safari uses the largest apple-touch-icon it finds -->
+  <link rel="apple-touch-icon"              href="icons/icon-180.png">
+  <link rel="apple-touch-icon" sizes="152x152" href="icons/icon-152.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="icons/icon-180.png">
+  <link rel="apple-touch-icon" sizes="192x192" href="icons/icon-192.png">
+  <!-- Android / Chrome install -->
+  <link rel="manifest" href="manifest.json">
+  <!-- Windows tile -->
+  <meta name="msapplication-TileImage" content="icons/icon-144.png">
+  <meta name="msapplication-TileColor" content="#1aa088">
   <link rel="stylesheet" href="app.css">
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 </head>
@@ -73,6 +83,8 @@
         <button class="overflow-item" id="authSignOutBtn" style="color:var(--red);">↩ Sign out</button>
         <button class="overflow-item" id="deleteAccountBtn" style="color:var(--red);">🗑 Delete my account</button>
         <div class="overflow-divider"></div>
+        <button class="overflow-item" id="overflowInstallBtn" style="display:none;">📲 Install app</button>
+        <button class="overflow-item" id="darkModeToggle">🌙 Dark mode</button>
         <button class="overflow-item" onclick="document.getElementById('shortcutsOverlay').classList.add('show');document.getElementById('overflowMenu').style.display='none';">⌨️ Keyboard shortcuts</button>
         <div class="overflow-status" id="cloudStatus">☁️ Connecting…</div>
       </div>
