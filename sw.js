@@ -7,7 +7,7 @@
 */
 
 // v3.7 — UI redesign, Labour Room, PWA install fix
-const CACHE_NAME = 'ward-board-v3.7.2';
+const CACHE_NAME = 'ward-board-v3.7.3';
 
 // Use absolute paths so SW works correctly under /ward-board/ scope on GitHub Pages
 const BASE = '/ward-board';
@@ -32,6 +32,8 @@ const STATIC_ASSETS = [
   BASE + '/icons/icon-192.png',
   BASE + '/icons/icon-256.png',
   BASE + '/icons/icon-512.png',
+  BASE + '/icons/screenshot-mobile.png',
+  BASE + '/icons/screenshot-desktop.png',
   // Firebase SDK (cached from CDN)
   'https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js',
   'https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js',
