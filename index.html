@@ -1,30 +1,38 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<title>Ward Board</title>
-<meta name="theme-color" content="#1aa088" media="(prefers-color-scheme: light)">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Ward Board</title>
+
+  <!-- PWA / install meta -->
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Ward Board">
+  <meta name="application-name" content="Ward Board">
+  <meta name="description" content="OB-Gyne Ward Board — patient tracking and handover tool">
+  <meta name="theme-color" content="#1aa088" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0f1923" media="(prefers-color-scheme: dark)">
-<meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="Ward Board">
-<meta name="application-name" content="Ward Board">
-<meta name="description" content="OB-Gyne Ward Board — patient tracking and handover tool"><rect width='180' height='180' rx='40' fill='%231a2430'/><text x='90' y='125' font-size='100' text-anchor='middle'>🩺</text></svg>">
-  <link rel="icon" type="image/x-icon" href="favicon.ico">
-  <link rel="icon" type="image/png" sizes="32x32"  href="icons/icon-32.png">
-  <link rel="icon" type="image/png" sizes="96x96"  href="icons/icon-96.png">
-  <!-- iOS home screen icons — Safari uses the largest apple-touch-icon it finds -->
-  <link rel="apple-touch-icon"              href="icons/icon-180.png">
-  <link rel="apple-touch-icon" sizes="152x152" href="icons/icon-152.png">
-  <link rel="apple-touch-icon" sizes="180x180" href="icons/icon-180.png">
-  <link rel="apple-touch-icon" sizes="192x192" href="icons/icon-192.png">
-  <!-- Android / Chrome install -->
-  <link rel="manifest" href="manifest.json">
+
+  <!-- Manifest — must be absolute path for GitHub Pages -->
+  <link rel="manifest" href="/ward-board/manifest.json">
+
+  <!-- Favicon -->
+  <link rel="icon" type="image/x-icon" href="/ward-board/favicon.ico">
+  <link rel="icon" type="image/png" sizes="32x32" href="/ward-board/icons/icon-32.png">
+  <link rel="icon" type="image/png" sizes="96x96" href="/ward-board/icons/icon-96.png">
+
+  <!-- iOS home screen icons -->
+  <link rel="apple-touch-icon" href="/ward-board/icons/icon-180.png">
+  <link rel="apple-touch-icon" sizes="152x152" href="/ward-board/icons/icon-152.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="/ward-board/icons/icon-180.png">
+  <link rel="apple-touch-icon" sizes="192x192" href="/ward-board/icons/icon-192.png">
+
   <!-- Windows tile -->
-  <meta name="msapplication-TileImage" content="icons/icon-144.png">
+  <meta name="msapplication-TileImage" content="/ward-board/icons/icon-144.png">
   <meta name="msapplication-TileColor" content="#1aa088">
+
   <link rel="stylesheet" href="app.css">
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 </head>
