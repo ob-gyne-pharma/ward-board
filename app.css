@@ -549,6 +549,46 @@
     border-top: 0.5px solid var(--line-soft);
     padding-top: 10px; margin-top: 4px;
   }
+
+  /* ── Voice admit ─────────────────────────────────────────── */
+  #voiceAdmitBar {
+    transition: background 0.2s;
+  }
+  #voiceAdmitBtn {
+    transition: all 0.18s;
+    font-weight: 600;
+  }
+  #voiceAdmitBtn:active {
+    transform: scale(0.96);
+  }
+  #voiceTranscript {
+    animation: fadeIn 0.2s ease;
+    word-break: break-word;
+  }
+  #voiceParsed {
+    animation: fadeIn 0.2s ease;
+  }
+  #voiceParsed input:focus {
+    outline: none;
+    border-color: var(--accent) !important;
+    box-shadow: 0 0 0 3px var(--accent-soft);
+  }
+  /* Pulsing mic animation when recording */
+  @keyframes mic-pulse {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(226,75,74,0.4); }
+    50%       { box-shadow: 0 0 0 8px rgba(226,75,74,0); }
+  }
+  #voiceAdmitBtn.recording {
+    animation: mic-pulse 1.2s ease-in-out infinite;
+  }
+  @keyframes fadeIn {
+    from { opacity: 0; transform: translateY(4px); }
+    to   { opacity: 1; transform: translateY(0); }
+  }
+  /* Dark mode voice bar */
+  :root[data-theme="dark"] #voiceAdmitBar { background: var(--paper); }
+  :root[data-theme="dark"] #voiceTranscript { background: var(--accent-soft); }
+  :root[data-theme="dark"] #voiceParsed input { background: var(--paper) !important; color: var(--ink) !important; }
   .quick-note-banner {
     background: var(--accent-soft); color: var(--accent);
     font-size: 0.78rem; padding: 9px 13px; border-radius: var(--r-md);

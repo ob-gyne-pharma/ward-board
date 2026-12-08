@@ -4696,6 +4696,414 @@
   window.addEventListener("offline", function(){ window.setOfflineBanner(true); });
   if(!navigator.onLine) setOfflineBanner(true);
 
+  /* ══════════════════════════════════════════════════════════
+     VOICE ADMIT — local speech parsing, zero cost, offline-ready
+     Supports: Arabic, English, Hindi, Urdu, mixed
+     Flow: tap 🎤 → speak → review parsed fields → confirm → fills form
+  ══════════════════════════════════════════════════════════ */
+  (function(){
+
+    // ── Arabic-English-Hindi-Urdu word maps ───────────────────
+    var ACUITY_WORDS = {
+      urgent:   ["urgent","عاجل","حرج","خطر","طارئ","अत्यावश्यक","فوری","critical","خطير"],
+      review:   ["review","مراجعة","مراجعه","راجع","समीक्षा","جائزہ","reassess","يراجع"],
+      stable:   ["stable","مستقر","ثابت","स्थिर","مستحکم","ok","okay","fine","جيد","بخير"]
+    };
+
+    var TYPE_WORDS = {
+      antenatal: ["antenatal","ante","حامل","حوامل","pregnancy","pregnant","حمل","गर्भवती","حاملہ","antenatal","prenatal"],
+      postnatal: ["postnatal","post","بعد الولادة","postpartum","نفاس","प्रसवोत्तर","بعد از زایمان","after delivery","بعد الوضع"],
+      labour:    ["labour","labor","مخاض","وضع","طلق","प्रसव","زچگی","delivering","في المخاض","active labour"],
+      gynae:     ["gynae","gynaecology","gynecology","نسائية","نسائيه","نساء","स्त्री रोग","امراض نسواں","gyne"]
+    };
+
+    var GESTATION_TRIGGERS = ["week","weeks","أسبوع","أسابيع","اسبوع","هفته","सप्ताह","ہفتہ","wks","wk","عمر الحمل","gestation"];
+    var AGE_TRIGGERS       = ["year","years","سنة","سنوات","عام","عمر","साल","سال","yrs","yr","y","yo"];
+    var LMP_TRIGGERS       = ["lmp","last period","آخر دورة","آخر حيضة","last menstrual","dmc","تاريخ"];
+    var GRAVIDA_RE         = /\bG\s*(\d+)\s*P\s*(\d+)\b/i;
+    var PARA_RE            = /\bP\s*(\d+)\b/i;
+    var GESTATION_RE       = /(\d{1,2})\s*[+\-]\s*(\d)\s*(?:week|wk|أسبوع|سप्ताह|ہفتہ|هفته)/i;
+    var GESTATION_RE2      = /(\d{1,2})\s*(?:week|weeks|wks|wk|أسبوع|أسابيع|اسبوع|سप्ताह|ہفتہ)/i;
+    var AGE_RE             = /(\d{1,3})\s*(?:year|years|سنة|سنوات|عام|عمر|साल|سال|yrs|yr|y\b|yo)/i;
+    var NUM_RE             = /\d+/;
+
+    // Common OB-Gyne diagnoses — Arabic + English + Hindi + Urdu
+    var DIAGNOSIS_MAP = [
+      { keys:["pre-eclampsia","preeclampsia","pre eclampsia","ما قبل الارتعاج","تسمم حمل","تسمم الحمل","प्रीएक्लेम्पसिया","پری ایکلیمپسیا"], val:"Pre-eclampsia" },
+      { keys:["eclampsia","ارتعاج","eclampsia","एक्लेम्पसिया","ایکلیمپسیا"], val:"Eclampsia" },
+      { keys:["lscs","elective lscs","emergency lscs","قيصرية","عملية قيصرية","سيزارية","لقيصرية","सिजेरियन","سیزرین"], val:"LSCS" },
+      { keys:["svd","normal delivery","طبيعي","ولادة طبيعية","وضع طبيعي","सामान्य प्रसव","نارمل ڈیلیوری"], val:"SVD" },
+      { keys:["pprom","prom","premature rupture","انفجار أغشية مبكر","كيس مبكر","PPROM"], val:"PPROM" },
+      { keys:["placenta previa","placenta praevia","المشيمة المنزاحة","مشيمة منزاحة","अपरा प्रेविया","نال پیشرو"], val:"Placenta praevia" },
+      { keys:["abruption","placental abruption","انفصال المشيمة","अपरा विघटन","جفت کی علیحدگی"], val:"Placental abruption" },
+      { keys:["gestational diabetes","gdm","سكري حمل","سكري الحمل","गर्भावधि मधुमेह","حمل کی شکر"], val:"Gestational diabetes" },
+      { keys:["hypertension","htn","ضغط","ارتفاع ضغط","उच्च रक्तचाप","ہائی بلڈ پریشر","high bp","high blood pressure"], val:"Hypertension in pregnancy" },
+      { keys:["threatened miscarriage","threatened abortion","تهديد إجهاض","إجهاض مهدد","खतरे में गर्भपात","مشتبہ اسقاط"], val:"Threatened miscarriage" },
+      { keys:["miscarriage","abortion","إجهاض","اجهاض","गर्भपात","اسقاط حمل"], val:"Miscarriage" },
+      { keys:["ectopic","خارج الرحم","حمل خارج الرحم","अस्थानिक गर्भावस्था","ایکٹوپک"], val:"Ectopic pregnancy" },
+      { keys:["molar","عنب الرحم","حمل عنبي","मोलर गर्भावस्था","مولر حمل"], val:"Molar pregnancy" },
+      { keys:["fibroid","uterine fibroid","ورم ليفي","الألياف الرحمية","गर्भाशय फाइब्रॉएड","رحم کی رسولی"], val:"Uterine fibroid" },
+      { keys:["ovarian cyst","كيس مبيض","كيسة مبيضية","अंडाशय पुटी","بیضہ دانی کی گلٹی"], val:"Ovarian cyst" },
+      { keys:["pcos","متلازمة المبيض المتكيس","تكيس المبايض","पीसीओएस","پی سی او ایس"], val:"PCOS" },
+      { keys:["endometriosis","بطانة رحم مهاجرة","انتباذ بطانة الرحم","एंडोमेट्रियोसिस","اینڈومیٹریوسس"], val:"Endometriosis" },
+      { keys:["retained placenta","مشيمة ناقصة","احتباس المشيمة","अवधारित अपरा","رکی ہوئی نال"], val:"Retained placenta" },
+      { keys:["pph","postpartum haemorrhage","نزيف ما بعد الولادة","نزيف بعد الوضع","प्रसवोत्तर रक्तस्राव","بعد از زایمان خون ریزی"], val:"PPH" },
+      { keys:["induction","تحريض الولادة","تحريض طلق","प्रसव प्रेरण","ڈیلیوری انڈکشن"], val:"Induction of labour" },
+      { keys:["iugr","fgr","تقييد نمو الجنين","ضعف نمو الجنين","भ्रूण विकास प्रतिबंध","جنین کی نشوونما میں رکاوٹ"], val:"IUGR / FGR" },
+      { keys:["preterm","preterm labour","مخاض مبكر","وضع مبكر","समय से पहले प्रसव","قبل از وقت زچگی"], val:"Preterm labour" },
+      { keys:["cholestasis","ركود صفراوي","حكة الحمل","गर्भावस्था में कोलेस्टेसिस","حمل میں کولیسٹیسس"], val:"Obstetric cholestasis" }
+    ];
+
+    // ── Core parser — runs locally, zero cost ─────────────────
+    function parseVoiceText(text){
+      var t   = text.trim();
+      var low = t.toLowerCase();
+      var result = { name:"", age:"", diagnosis:"", gestation:"", gravida:"", acuity:"", type:"", situation:"", lmp:"" };
+
+      // 1. Gravida/Para — G2P1
+      var gm = t.match(GRAVIDA_RE);
+      if(gm) result.gravida = "G"+gm[1]+"P"+gm[2];
+
+      // 2. Gestation — "36+2 weeks" or "36 weeks"
+      var gestm = t.match(GESTATION_RE) || t.match(GESTATION_RE2);
+      if(gestm){
+        result.gestation = gestm[1] + (gestm[2] !== undefined ? "+"+gestm[2] : "+0") + " weeks";
+      }
+
+      // 3. Age — "28 years" / "عمر 28"
+      // Arabic: عمر comes BEFORE the number
+      var arabicAgeM = t.match(/(?:عمر|سن)\s*(\d{1,3})/);
+      if(arabicAgeM){
+        result.age = arabicAgeM[1] + "y";
+      } else {
+        var agem = t.match(AGE_RE);
+        if(agem) result.age = agem[1] + "y";
+      }
+
+      // 4. Acuity
+      for(var ac in ACUITY_WORDS){
+        ACUITY_WORDS[ac].forEach(function(w){
+          if(low.indexOf(w.toLowerCase()) !== -1) result.acuity = ac;
+        });
+      }
+
+      // 5. Patient type
+      for(var tp in TYPE_WORDS){
+        TYPE_WORDS[tp].forEach(function(w){
+          if(low.indexOf(w.toLowerCase()) !== -1) result.type = tp;
+        });
+      }
+
+      // 6. Diagnosis — longest match wins
+      var bestDx = null, bestLen = 0;
+      DIAGNOSIS_MAP.forEach(function(d){
+        d.keys.forEach(function(k){
+          if(low.indexOf(k.toLowerCase()) !== -1 && k.length > bestLen){
+            bestDx = d.val; bestLen = k.length;
+          }
+        });
+      });
+      if(bestDx) result.diagnosis = bestDx;
+
+      // 7. Name — heuristic:
+      // Remove known non-name tokens, take leading words
+      var cleaned = t
+        // remove gravida
+        .replace(GRAVIDA_RE, "")
+        // remove gestation
+        .replace(GESTATION_RE, "").replace(GESTATION_RE2, "")
+        // remove age
+        .replace(AGE_RE, "").replace(/(?:عمر|سن)\s*\d{1,3}/, "")
+        // remove acuity words
+        .replace(/urgent|عاجل|حرج|review|مراجعة|stable|مستقر|अत्यावश्यक|فوری|समीक्षا|स्थिर/gi, "")
+        // remove diagnosis keywords
+        .replace(new RegExp(DIAGNOSIS_MAP.map(function(d){ return d.keys.join("|"); }).join("|"), "gi"), "")
+        // remove type words
+        .replace(/antenatal|postnatal|labour|labor|gynae|حامل|مخاض|نسائية|गर्भवती|زچگی/gi, "")
+        // remove numbers
+        .replace(/\d+/g, "")
+        // remove punctuation
+        .replace(/[،,\.،]/g, " ")
+        .replace(/\s+/g, " ").trim();
+
+      // Name is the first meaningful segment (2-30 chars)
+      var nameWords = cleaned.split(/\s+/).filter(function(w){ return w.length > 1; });
+      if(nameWords.length){
+        // Take up to 3 words as name
+        var nameParts = nameWords.slice(0, 3);
+        // Capitalise English words, keep Arabic/Hindi/Urdu as-is
+        result.name = nameParts.map(function(w){
+          return /^[a-z]/i.test(w) ? w.charAt(0).toUpperCase() + w.slice(1).toLowerCase() : w;
+        }).join(" ");
+      }
+
+      // 8. Remaining text becomes situation if long enough
+      var situationText = cleaned;
+      if(result.name) situationText = situationText.replace(result.name, "").trim();
+      if(situationText.length > 10) result.situation = situationText;
+
+      return result;
+    }
+
+    // ── Build confirmation review card ────────────────────────
+    function buildReviewCard(parsed, transcript){
+      var fields = [
+        { key:"name",      label:"Name",         labelAr:"الاسم",       val: parsed.name },
+        { key:"age",       label:"Age",          labelAr:"العمر",       val: parsed.age },
+        { key:"diagnosis", label:"Diagnosis",    labelAr:"التشخيص",    val: parsed.diagnosis },
+        { key:"gestation", label:"Gestation",    labelAr:"عمر الحمل",  val: parsed.gestation },
+        { key:"gravida",   label:"Gravida/Para", labelAr:"الحمل/الولادة", val: parsed.gravida },
+        { key:"acuity",    label:"Acuity",       labelAr:"الحالة",     val: parsed.acuity },
+        { key:"type",      label:"Type",         labelAr:"النوع",      val: parsed.type },
+        { key:"situation", label:"Situation",    labelAr:"الوضع",      val: parsed.situation }
+      ];
+
+      var html = '<div style="font-size:0.8rem;font-weight:600;margin-bottom:8px;color:var(--accent);">✅ Review and confirm — edit anything before applying:</div>';
+      html += '<div style="font-size:0.72rem;color:var(--ink-mute);margin-bottom:10px;padding:6px 8px;background:var(--paper);border-radius:6px;border:0.5px solid var(--line);">🎤 &ldquo;'+escapeHtml(transcript)+'&rdquo;</div>';
+      html += '<div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">';
+      fields.forEach(function(f){
+        var isEmpty = !f.val;
+        html += '<div style="display:flex;flex-direction:column;gap:2px;">';
+        html += '<label style="font-size:0.68rem;font-weight:600;color:'+(isEmpty?'var(--ink-mute)':'var(--ink-soft)')+';">'+f.label+' / '+f.labelAr+'</label>';
+        html += '<input data-vfield="'+f.key+'" value="'+escapeHtml(f.val||'')+'" placeholder="'+(isEmpty?'Not recognised — type here':'')+'" style="font-size:0.82rem;padding:5px 8px;border:0.5px solid '+(isEmpty?'var(--amber)':'var(--accent)')+';border-radius:7px;background:var(--paper);color:var(--ink);width:100%;">';
+        html += '</div>';
+      });
+      html += '</div>';
+      return html;
+    }
+
+    // ── Apply confirmed fields to the admit form ──────────────
+    function applyParsedToForm(parsed){
+      function trySet(id, val){ if(val){ var el=document.getElementById(id); if(el) el.value=val; } }
+      trySet("f_name",      parsed.name);
+      trySet("f_age",       parsed.age);
+      trySet("f_diagnosis", parsed.diagnosis);
+      trySet("f_gestation", parsed.gestation);
+      trySet("f_situation", parsed.situation);
+      // Gravida — try both antenatal and labour fields
+      if(parsed.gravida){
+        trySet("f_gravida",  parsed.gravida);
+        trySet("fl_gravida", parsed.gravida);
+        trySet("f_indication", parsed.gravida);
+      }
+      // Gestation also into labour field
+      if(parsed.gestation){
+        trySet("fl_gestation", parsed.gestation);
+      }
+      // Acuity
+      if(parsed.acuity && window.setAcuityUI) setAcuityUI(parsed.acuity);
+      // Type
+      if(parsed.type && window.setTypeUI) setTypeUI(parsed.type);
+      else if(parsed.type){
+        // Fallback direct call
+        var evt = document.querySelector('#typeToggle .type-btn[data-type="'+parsed.type+'"]');
+        if(evt) evt.click();
+      }
+    }
+
+    // ── Speech recognition setup ──────────────────────────────
+    var SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    var voiceBtn    = document.getElementById("voiceAdmitBtn");
+    var voiceLang   = document.getElementById("voiceLang");
+    var voiceStatus = document.getElementById("voiceStatus");
+    var voiceTranscriptBox  = document.getElementById("voiceTranscript");
+    var voiceTranscriptText = document.getElementById("voiceTranscriptText");
+    var voiceInterim        = document.getElementById("voiceInterim");
+    var voiceParsed         = document.getElementById("voiceParsed");
+    var voiceBtnLabel       = document.getElementById("voiceBtnLabel");
+
+    if(!voiceBtn) return;
+
+    if(!SpeechRecognition){
+      voiceBtn.style.display = "none";
+      return; // Browser doesn't support speech — hide button silently
+    }
+
+    var recognition = new SpeechRecognition();
+    var isListening = false;
+    var finalTranscript = "";
+    var _reviewMode = false;
+
+    function setVoiceStatus(msg, col){
+      if(voiceStatus){ voiceStatus.textContent = msg; voiceStatus.style.color = col||"var(--ink-mute)"; }
+    }
+
+    function resetVoiceUI(){
+      isListening = false; _reviewMode = false;
+      if(voiceBtnLabel) voiceBtnLabel.textContent = "Voice admit";
+      voiceBtn.style.borderColor = "var(--accent)";
+      voiceBtn.style.color = "var(--accent)";
+      voiceBtn.style.background = "";
+      setVoiceStatus("", "");
+      if(voiceInterim) voiceInterim.textContent = "";
+    }
+
+    // ── Start listening ───────────────────────────────────────
+    function startListening(){
+      finalTranscript = "";
+      _reviewMode = false;
+
+      // Pick language
+      var lang = voiceLang ? voiceLang.value : "ar-SA";
+      // For mixed mode, use ar-SA with interimResults — catches English too
+      recognition.lang = lang === "ar-SA en-US" ? "ar-SA" : lang;
+      recognition.continuous = true;
+      recognition.interimResults = true;
+      recognition.maxAlternatives = 1;
+
+      recognition.start();
+      isListening = true;
+      voiceBtn.classList.add("recording");
+      if(voiceBtnLabel) voiceBtnLabel.textContent = "Listening… tap to stop";
+      voiceBtn.style.borderColor = "var(--red)";
+      voiceBtn.style.color = "var(--red)";
+      voiceBtn.style.background = "var(--red-soft)";
+      if(voiceTranscriptBox) voiceTranscriptBox.style.display = "block";
+      if(voiceTranscriptText) voiceTranscriptText.textContent = "";
+      if(voiceInterim) voiceInterim.textContent = "";
+      if(voiceParsed) voiceParsed.style.display = "none";
+      setVoiceStatus("🔴 Recording — speak now", "var(--red)");
+    }
+
+    // ── Stop listening → show review card ─────────────────────
+    function stopListening(){
+      recognition.stop();
+      isListening = false;
+      voiceBtn.classList.remove("recording");
+      if(voiceBtnLabel) voiceBtnLabel.textContent = "Voice admit";
+      voiceBtn.style.borderColor = "var(--accent)";
+      voiceBtn.style.color = "var(--accent)";
+      voiceBtn.style.background = "";
+    }
+
+    recognition.onresult = function(e){
+      var interim = "";
+      for(var i = e.resultIndex; i < e.results.length; i++){
+        if(e.results[i].isFinal){
+          finalTranscript += e.results[i][0].transcript + " ";
+        } else {
+          interim += e.results[i][0].transcript;
+        }
+      }
+      if(voiceTranscriptText) voiceTranscriptText.textContent = finalTranscript;
+      if(voiceInterim) voiceInterim.textContent = interim;
+    };
+
+    recognition.onerror = function(e){
+      var msg = e.error === "not-allowed" ? "⚠️ Microphone permission denied — tap to allow in browser settings"
+              : e.error === "no-speech"   ? "No speech detected — tap and try again"
+              : "Error: " + e.error;
+      setVoiceStatus(msg, "var(--amber)");
+      resetVoiceUI();
+    };
+
+    recognition.onend = function(){
+      if(!isListening && finalTranscript.trim()){
+        showReviewCard(finalTranscript.trim());
+      } else if(!isListening){
+        setVoiceStatus("Nothing heard — tap 🎤 to try again", "var(--ink-mute)");
+      }
+    };
+
+    // ── Show review card ──────────────────────────────────────
+    function showReviewCard(transcript){
+      _reviewMode = true;
+      var parsed = parseVoiceText(transcript);
+
+      if(voiceParsed){
+        voiceParsed.style.display = "block";
+        voiceParsed.innerHTML = buildReviewCard(parsed, transcript);
+
+        // Add Confirm and Re-record buttons
+        var foot = document.createElement("div");
+        foot.style.cssText = "display:flex;gap:8px;margin-top:10px;flex-wrap:wrap;";
+
+        var confirmBtn = document.createElement("button");
+        confirmBtn.className = "btn-primary";
+        confirmBtn.textContent = "✓ Confirm and fill form";
+        confirmBtn.style.cssText = "font-size:0.82rem;padding:8px 16px;flex:1;";
+        confirmBtn.onclick = function(){
+          // Read edited values from review inputs
+          var edited = Object.assign({}, parsed);
+          voiceParsed.querySelectorAll("[data-vfield]").forEach(function(inp){
+            edited[inp.dataset.vfield] = inp.value.trim();
+          });
+          applyParsedToForm(edited);
+          // Clear voice UI
+          voiceParsed.style.display = "none";
+          if(voiceTranscriptBox) voiceTranscriptBox.style.display = "none";
+          setVoiceStatus("✓ Fields filled — review and save", "var(--accent)");
+          if(voiceBtnLabel) voiceBtnLabel.textContent = "Voice admit";
+          _reviewMode = false;
+          showToast("✓ Voice data applied — check and save");
+        };
+
+        var reRecordBtn = document.createElement("button");
+        reRecordBtn.className = "btn-outline";
+        reRecordBtn.textContent = "🎤 Re-record";
+        reRecordBtn.style.cssText = "font-size:0.82rem;padding:8px 14px;";
+        reRecordBtn.onclick = function(){
+          voiceParsed.style.display = "none";
+          if(voiceTranscriptBox) voiceTranscriptBox.style.display = "none";
+          finalTranscript = "";
+          startListening();
+        };
+
+        var clearBtn = document.createElement("button");
+        clearBtn.className = "btn-outline";
+        clearBtn.textContent = "✕ Cancel";
+        clearBtn.style.cssText = "font-size:0.82rem;padding:8px 10px;color:var(--ink-mute);";
+        clearBtn.onclick = function(){
+          voiceParsed.style.display = "none";
+          if(voiceTranscriptBox) voiceTranscriptBox.style.display = "none";
+          resetVoiceUI();
+        };
+
+        foot.appendChild(confirmBtn);
+        foot.appendChild(reRecordBtn);
+        foot.appendChild(clearBtn);
+        voiceParsed.appendChild(foot);
+      }
+
+      setVoiceStatus("Review the fields below — edit anything wrong, then confirm", "var(--ink-soft)");
+      if(voiceBtnLabel) voiceBtnLabel.textContent = "Voice admit";
+    }
+
+    // ── Main button toggle ────────────────────────────────────
+    voiceBtn.onclick = function(){
+      if(_reviewMode) return; // ignore tap during review
+      if(isListening){
+        stopListening();
+      } else {
+        // Check mic permission first
+        if(navigator.mediaDevices && navigator.mediaDevices.getUserMedia){
+          navigator.mediaDevices.getUserMedia({ audio: true }).then(function(stream){
+            stream.getTracks().forEach(function(t){ t.stop(); }); // release immediately
+            startListening();
+          }).catch(function(){
+            setVoiceStatus("⚠️ Microphone not allowed — check browser settings", "var(--amber)");
+          });
+        } else {
+          startListening(); // older browsers — try directly
+        }
+      }
+    };
+
+    // Hide voice bar when modal closes
+    var closeBtn = document.getElementById("closePatientModal");
+    var cancelBtn = document.getElementById("cancelPatientModal");
+    function cleanupVoice(){
+      if(isListening) recognition.stop();
+      resetVoiceUI();
+      if(voiceTranscriptBox) voiceTranscriptBox.style.display = "none";
+      if(voiceParsed){ voiceParsed.style.display = "none"; voiceParsed.innerHTML = ""; }
+      finalTranscript = "";
+    }
+    if(closeBtn)  closeBtn.addEventListener("click",  cleanupVoice);
+    if(cancelBtn) cancelBtn.addEventListener("click", cleanupVoice);
+
+  })();
+
   /* ── Dark mode toggle ───────────────────────────────────────
      Persists user's preference to localStorage.
      Respects OS preference if no manual override.
