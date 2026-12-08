@@ -663,27 +663,96 @@
     </div>
     <div id="patientSaveError" role="alert" aria-live="polite" style="display:none;margin:0 16px 8px;padding:10px 12px;border-radius:8px;background:#fbeae9;color:#8f1d18;font-size:0.9rem;"></div>
     <!-- Voice admit UI -->
-    <div id="voiceAdmitBar" style="padding:10px 22px;border-top:0.5px solid var(--line-soft);background:var(--paper);display:flex;flex-direction:column;gap:8px;">
-      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-        <button id="voiceAdmitBtn" class="btn-outline" style="display:flex;align-items:center;gap:6px;font-size:0.85rem;padding:8px 14px;border-radius:999px;border-color:var(--accent);color:var(--accent);">
-          🎤 <span id="voiceBtnLabel">Voice admit</span>
-        </button>
-        <select id="voiceLang" style="font-size:0.8rem;padding:6px 10px;border-radius:999px;border:0.5px solid var(--line);background:var(--paper);color:var(--ink);">
-          <option value="ar-SA">🇸🇦 Arabic</option>
-          <option value="en-US">🇺🇸 English</option>
-          <option value="hi-IN">🇮🇳 Hindi</option>
-          <option value="ur-PK">🇵🇰 Urdu</option>
-          <option value="ar-SA en-US">🌐 Arabic + English</option>
-        </select>
-        <span id="voiceStatus" style="font-size:0.78rem;color:var(--ink-mute);flex:1;"></span>
+    <!-- Smart Admit Bar — Voice + Photo OCR -->
+    <div id="voiceAdmitBar" style="border-top:0.5px solid var(--line-soft);background:var(--paper);">
+
+      <!-- Tab switcher -->
+      <div style="display:flex;border-bottom:0.5px solid var(--line-soft);">
+        <button id="tabVoiceBtn" class="smart-admit-tab active" data-tab="voice">🎤 Voice</button>
+        <button id="tabPhotoBtn" class="smart-admit-tab" data-tab="photo">📷 Photo</button>
       </div>
-      <!-- Live transcript -->
-      <div id="voiceTranscript" style="display:none;background:var(--accent-soft);border:0.5px solid var(--accent);border-radius:10px;padding:8px 12px;font-size:0.82rem;color:var(--ink);min-height:36px;line-height:1.5;">
-        <span id="voiceTranscriptText"></span>
-        <span id="voiceInterim" style="color:var(--ink-mute);font-style:italic;"></span>
+
+      <!-- VOICE TAB -->
+      <div id="smartTabVoice" style="padding:10px 18px;display:flex;flex-direction:column;gap:8px;">
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <button id="voiceAdmitBtn" class="btn-outline" style="display:flex;align-items:center;gap:6px;font-size:0.85rem;padding:8px 14px;border-radius:999px;border-color:var(--accent);color:var(--accent);">
+            🎤 <span id="voiceBtnLabel">Voice admit</span>
+          </button>
+          <select id="voiceLang" style="font-size:0.8rem;padding:6px 10px;border-radius:999px;border:0.5px solid var(--line);background:var(--paper);color:var(--ink);">
+            <option value="ar-SA">🇸🇦 Arabic</option>
+            <option value="en-US">🇺🇸 English</option>
+            <option value="hi-IN">🇮🇳 Hindi</option>
+            <option value="ur-PK">🇵🇰 Urdu</option>
+            <option value="ar-SA en-US">🌐 Mixed</option>
+          </select>
+          <span style="font-size:0.68rem;color:var(--accent);background:var(--accent-soft);padding:2px 7px;border-radius:999px;white-space:nowrap;">→ EN output</span>
+          <span id="voiceStatus" style="font-size:0.78rem;color:var(--ink-mute);flex:1;min-width:0;"></span>
+        </div>
+        <div id="voiceTranscript" style="display:none;background:var(--accent-soft);border:0.5px solid var(--accent);border-radius:10px;padding:8px 12px;font-size:0.82rem;color:var(--ink);min-height:36px;line-height:1.5;">
+          <span id="voiceTranscriptText"></span>
+          <span id="voiceInterim" style="color:var(--ink-mute);font-style:italic;"></span>
+        </div>
+        <div id="voiceParsed" style="display:none;font-size:0.78rem;color:var(--ink-soft);padding:0 2px;"></div>
       </div>
-      <!-- Parsed field preview -->
-      <div id="voiceParsed" style="display:none;font-size:0.78rem;color:var(--ink-soft);padding:0 2px;"></div>
+
+      <!-- PHOTO TAB -->
+      <div id="smartTabPhoto" style="padding:10px 18px;display:none;flex-direction:column;gap:10px;">
+        <div style="font-size:0.8rem;color:var(--ink-soft);">
+          Take a photo of your HIS screen or any patient document. The text will be extracted — tap any word to assign it to a field.
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button id="photoCaptureBtn" class="btn-outline" style="font-size:0.82rem;padding:7px 14px;border-radius:999px;">
+            📷 Take photo
+          </button>
+          <button id="photoUploadBtn" class="btn-outline" style="font-size:0.82rem;padding:7px 14px;border-radius:999px;">
+            🖼️ Upload image
+          </button>
+          <input id="photoFileInput" type="file" accept="image/*" style="display:none;">
+          <input id="photoCameraInput" type="file" accept="image/*" capture="environment" style="display:none;">
+        </div>
+        <!-- Image preview + OCR overlay -->
+        <div id="photoPreviewWrap" style="display:none;position:relative;border-radius:10px;overflow:hidden;border:0.5px solid var(--line);">
+          <img id="photoPreviewImg" style="width:100%;display:block;max-height:220px;object-fit:contain;background:#000;">
+          <canvas id="photoOcrCanvas" style="display:none;"></canvas>
+          <div id="photoOcrSpinner" style="display:none;position:absolute;inset:0;background:rgba(0,0,0,0.5);display:flex;align-items:center;justify-content:center;color:#fff;font-size:0.85rem;">
+            🔍 Reading text…
+          </div>
+        </div>
+        <!-- Extracted text — tappable words -->
+        <div id="photoTextArea" style="display:none;flex-direction:column;gap:6px;">
+          <div style="font-size:0.72rem;font-weight:600;color:var(--ink-mute);text-transform:uppercase;letter-spacing:.05em;">
+            Tap a word or line to assign it to a field:
+          </div>
+          <!-- Field target selector -->
+          <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:4px;">
+            <span style="font-size:0.75rem;color:var(--ink-soft);">Assign to:</span>
+            <select id="photoFieldTarget" style="font-size:0.8rem;padding:4px 8px;border-radius:8px;border:0.5px solid var(--line);background:var(--paper);color:var(--ink);">
+              <option value="f_name">Name</option>
+              <option value="f_age">Age</option>
+              <option value="f_diagnosis">Diagnosis</option>
+              <option value="f_gestation">Gestation</option>
+              <option value="f_situation">Situation</option>
+              <option value="f_plan">Plan</option>
+              <option value="f_labs">Labs</option>
+              <option value="f_allergy">Allergy</option>
+              <option value="f_gravida">Gravida/Para</option>
+              <option value="fl_gravida">Labour — Gravida</option>
+              <option value="fl_gestation">Labour — Gestation</option>
+            </select>
+            <button id="photoClearBtn" class="btn-outline" style="font-size:0.75rem;padding:3px 8px;border-radius:999px;color:var(--ink-mute);">Clear</button>
+          </div>
+          <!-- Word tokens -->
+          <div id="photoWordCloud" style="line-height:2.2;word-break:break-word;"></div>
+          <!-- Line by line view toggle -->
+          <div style="display:flex;gap:6px;margin-top:4px;">
+            <button id="photoViewWords" class="btn-outline" style="font-size:0.72rem;padding:3px 10px;border-radius:999px;" data-active="1">Words</button>
+            <button id="photoViewLines" class="btn-outline" style="font-size:0.72rem;padding:3px 10px;border-radius:999px;">Lines</button>
+          </div>
+          <div id="photoLineList" style="display:none;flex-direction:column;gap:4px;max-height:160px;overflow-y:auto;"></div>
+        </div>
+        <div id="photoStatus" style="font-size:0.78rem;color:var(--ink-mute);"></div>
+      </div>
+
     </div>
 
     <div class="modal-foot">

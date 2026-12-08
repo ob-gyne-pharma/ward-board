@@ -5104,6 +5104,224 @@
 
   })();
 
+  /* ══════════════════════════════════════════════════════════
+     SMART ADMIT — Tab switcher (Voice / Photo)
+  ══════════════════════════════════════════════════════════ */
+  (function(){
+    var tabs = document.querySelectorAll(".smart-admit-tab");
+    var paneVoice = document.getElementById("smartTabVoice");
+    var panePhoto = document.getElementById("smartTabPhoto");
+    if(!tabs.length) return;
+    tabs.forEach(function(tab){
+      tab.onclick = function(){
+        tabs.forEach(function(t){ t.classList.remove("active"); });
+        tab.classList.add("active");
+        var t = tab.dataset.tab;
+        if(paneVoice) paneVoice.style.display = t === "voice" ? "flex" : "none";
+        if(panePhoto) panePhoto.style.display = t === "photo" ? "flex" : "none";
+      };
+    });
+  })();
+
+  /* ══════════════════════════════════════════════════════════
+     PHOTO OCR — Take/upload HIS screen photo → extract text
+     → tap words/lines to assign to fields
+     Uses Tesseract.js (loaded from CDN) — free, runs in browser
+  ══════════════════════════════════════════════════════════ */
+  (function(){
+    var captureBtn    = document.getElementById("photoCaptureBtn");
+    var uploadBtn     = document.getElementById("photoUploadBtn");
+    var fileInput     = document.getElementById("photoFileInput");
+    var cameraInput   = document.getElementById("photoCameraInput");
+    var previewWrap   = document.getElementById("photoPreviewWrap");
+    var previewImg    = document.getElementById("photoPreviewImg");
+    var ocrSpinner    = document.getElementById("photoOcrSpinner");
+    var textArea      = document.getElementById("photoTextArea");
+    var wordCloud     = document.getElementById("photoWordCloud");
+    var lineList      = document.getElementById("photoLineList");
+    var fieldTarget   = document.getElementById("photoFieldTarget");
+    var photoStatus   = document.getElementById("photoStatus");
+    var clearBtn      = document.getElementById("photoClearBtn");
+    var viewWords     = document.getElementById("photoViewWords");
+    var viewLines     = document.getElementById("photoViewLines");
+
+    if(!captureBtn) return;
+
+    // ── Load Tesseract.js from CDN (lazy, only when photo tab used) ──
+    var tesseractLoaded = false;
+    var tesseractLoading = false;
+
+    function loadTesseract(cb){
+      if(tesseractLoaded){ cb(); return; }
+      if(tesseractLoading){ setTimeout(function(){ loadTesseract(cb); }, 300); return; }
+      tesseractLoading = true;
+      var s = document.createElement("script");
+      s.src = "https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js";
+      s.onload = function(){ tesseractLoaded = true; cb(); };
+      s.onerror = function(){
+        setPhotoStatus("⚠️ Could not load OCR library. Check your internet connection.", "var(--red)");
+      };
+      document.head.appendChild(s);
+    }
+
+    function setPhotoStatus(msg, col){
+      if(photoStatus){ photoStatus.textContent = msg; photoStatus.style.color = col||"var(--ink-mute)"; }
+    }
+
+    // ── Process image file ────────────────────────────────────
+    function processImage(file){
+      if(!file || !file.type.startsWith("image/")){ setPhotoStatus("Please select an image file.", "var(--amber)"); return; }
+      setPhotoStatus("Loading image…", "var(--ink-mute)");
+      var reader = new FileReader();
+      reader.onload = function(e){
+        if(previewImg){ previewImg.src = e.target.result; }
+        if(previewWrap){ previewWrap.style.display = "block"; }
+        if(textArea){ textArea.style.display = "none"; }
+        if(ocrSpinner){ ocrSpinner.style.display = "flex"; }
+        setPhotoStatus("🔍 Reading text from image…", "var(--accent)");
+
+        loadTesseract(function(){
+          // Run OCR — support Arabic + English + Hindi + Urdu
+          Tesseract.recognize(
+            e.target.result,
+            "ara+eng+hin+urd",
+            { logger: function(m){ if(m.status === "recognizing text") setPhotoStatus("🔍 Reading… " + Math.round(m.progress*100) + "%", "var(--accent)"); } }
+          ).then(function(result){
+            if(ocrSpinner){ ocrSpinner.style.display = "none"; }
+            var text = result.data.text || "";
+            if(!text.trim()){ setPhotoStatus("No text found in image. Try a clearer photo.", "var(--amber)"); return; }
+            renderOCRResult(text);
+          }).catch(function(err){
+            if(ocrSpinner){ ocrSpinner.style.display = "none"; }
+            setPhotoStatus("OCR failed: " + (err.message||err), "var(--red)");
+          });
+        });
+      };
+      reader.readAsDataURL(file);
+    }
+
+    // ── Render OCR result as tappable words and lines ─────────
+    function renderOCRResult(text){
+      var lines = text.split("\n").map(function(l){ return l.trim(); }).filter(function(l){ return l.length > 0; });
+      var allWords = [];
+      lines.forEach(function(l){ l.split(/\s+/).forEach(function(w){ if(w.length > 0) allWords.push(w); }); });
+
+      // Word cloud
+      if(wordCloud){
+        wordCloud.innerHTML = "";
+        allWords.forEach(function(word){
+          var span = document.createElement("span");
+          span.className = "ocr-word";
+          span.textContent = word;
+          span.onclick = function(){
+            assignToField(word, span);
+          };
+          wordCloud.appendChild(span);
+        });
+      }
+
+      // Line list
+      if(lineList){
+        lineList.innerHTML = "";
+        lines.forEach(function(line){
+          var div = document.createElement("div");
+          div.className = "ocr-line";
+          div.textContent = line;
+          div.onclick = function(){
+            assignToField(line, div);
+          };
+          lineList.appendChild(div);
+        });
+      }
+
+      if(textArea){ textArea.style.display = "flex"; }
+      setPhotoStatus("✓ " + allWords.length + " words found — tap to assign to fields", "var(--accent)");
+    }
+
+    // ── Assign tapped text to selected field ──────────────────
+    function assignToField(text, el){
+      var targetId = fieldTarget ? fieldTarget.value : "f_name";
+      var targetEl = document.getElementById(targetId);
+      if(!targetEl){ setPhotoStatus("Field not found.", "var(--red)"); return; }
+
+      // If field already has content, append with separator
+      var existing = targetEl.value.trim();
+      if(existing){
+        // For name/age/diagnosis — replace; for situation/plan/labs — append
+        var appendFields = ["f_situation","f_plan","f_labs","f_labs_general"];
+        if(appendFields.indexOf(targetId) !== -1){
+          targetEl.value = existing + " " + text;
+        } else {
+          targetEl.value = text;
+        }
+      } else {
+        targetEl.value = text;
+      }
+
+      // Visual feedback — mark assigned
+      el.classList.add("assigned");
+      setTimeout(function(){ el.classList.remove("assigned"); }, 1200);
+
+      // Advance field target to next logical field
+      var fieldOrder = ["f_name","f_age","f_diagnosis","f_gestation","f_situation","f_plan"];
+      var idx = fieldOrder.indexOf(targetId);
+      if(idx !== -1 && idx < fieldOrder.length - 1 && fieldTarget){
+        fieldTarget.value = fieldOrder[idx + 1];
+      }
+
+      setPhotoStatus("✓ Assigned to " + (fieldTarget ? fieldTarget.options[fieldTarget.selectedIndex].text : targetId), "var(--accent)");
+      showToast("✓ Text assigned to " + (fieldTarget ? fieldTarget.options[fieldTarget.selectedIndex].text : targetId));
+    }
+
+    // ── Word / Line view toggle ───────────────────────────────
+    if(viewWords) viewWords.onclick = function(){
+      viewWords.dataset.active = "1";
+      viewWords.style.borderColor = "var(--accent)";
+      viewWords.style.color = "var(--accent)";
+      viewLines.style.borderColor = "";
+      viewLines.style.color = "";
+      if(wordCloud) wordCloud.style.display = "block";
+      if(lineList)  lineList.style.display = "none";
+    };
+    if(viewLines) viewLines.onclick = function(){
+      viewLines.dataset.active = "1";
+      viewLines.style.borderColor = "var(--accent)";
+      viewLines.style.color = "var(--accent)";
+      viewWords.style.borderColor = "";
+      viewWords.style.color = "";
+      if(wordCloud) wordCloud.style.display = "none";
+      if(lineList)  lineList.style.display = "flex";
+    };
+
+    // ── Clear ─────────────────────────────────────────────────
+    if(clearBtn) clearBtn.onclick = function(){
+      if(wordCloud) wordCloud.innerHTML = "";
+      if(lineList)  lineList.innerHTML = "";
+      if(previewWrap) previewWrap.style.display = "none";
+      if(textArea) textArea.style.display = "none";
+      if(previewImg) previewImg.src = "";
+      setPhotoStatus("", "");
+    };
+
+    // ── Button handlers ───────────────────────────────────────
+    if(captureBtn) captureBtn.onclick = function(){ if(cameraInput) cameraInput.click(); };
+    if(uploadBtn)  uploadBtn.onclick  = function(){ if(fileInput)   fileInput.click(); };
+
+    if(cameraInput) cameraInput.onchange = function(e){ if(e.target.files[0]) processImage(e.target.files[0]); };
+    if(fileInput)   fileInput.onchange   = function(e){ if(e.target.files[0]) processImage(e.target.files[0]); };
+
+  })();
+
+  /* ══════════════════════════════════════════════════════════
+     VOICE → ENGLISH OUTPUT translation layer
+     All parsed fields are normalised to English before
+     being applied to the form — name stays as spoken,
+     diagnosis/acuity/type always output in English.
+  ══════════════════════════════════════════════════════════ */
+  // This is handled inside parseVoiceText() — DIAGNOSIS_MAP always outputs
+  // English values, ACUITY_WORDS and TYPE_WORDS always output English keys.
+  // The name field keeps whatever the user spoke (correct for Arabic names).
+
   /* ── Dark mode toggle ───────────────────────────────────────
      Persists user's preference to localStorage.
      Respects OS preference if no manual override.

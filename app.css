@@ -550,6 +550,50 @@
     padding-top: 10px; margin-top: 4px;
   }
 
+  /* ── Smart admit (Voice + Photo) tabs ───────────────────── */
+  .smart-admit-tab {
+    flex: 1; padding: 8px 12px;
+    font-size: 0.8rem; font-weight: 600;
+    background: none; border: none;
+    color: var(--ink-mute); cursor: pointer;
+    border-bottom: 2px solid transparent;
+    transition: all 0.15s;
+  }
+  .smart-admit-tab.active {
+    color: var(--accent);
+    border-bottom-color: var(--accent);
+    background: var(--accent-soft);
+  }
+  .smart-admit-tab:hover:not(.active) {
+    color: var(--ink);
+    background: var(--line-soft);
+  }
+  /* Photo word tokens */
+  .ocr-word {
+    display: inline-block;
+    padding: 2px 7px; margin: 2px;
+    border-radius: 999px;
+    border: 0.5px solid var(--line);
+    background: var(--paper);
+    color: var(--ink);
+    font-size: 0.8rem;
+    cursor: pointer;
+    transition: all 0.12s;
+    user-select: none;
+  }
+  .ocr-word:hover { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+  .ocr-word.assigned { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .ocr-line {
+    padding: 6px 10px; border-radius: 8px;
+    border: 0.5px solid var(--line);
+    background: var(--paper);
+    font-size: 0.8rem; cursor: pointer;
+    transition: all 0.12s;
+    color: var(--ink);
+  }
+  .ocr-line:hover { background: var(--accent-soft); border-color: var(--accent); }
+  .ocr-line.assigned { background: var(--accent); color: #fff; border-color: var(--accent); }
+
   /* ── Voice admit ─────────────────────────────────────────── */
   #voiceAdmitBar {
     transition: background 0.2s;
