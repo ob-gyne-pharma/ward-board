@@ -1260,6 +1260,90 @@
         </div>
       </div>
 
+      <!-- ══ HOD DASHBOARD ══ -->
+      <div class="hod-section" id="hodDashboardSection">
+        <div class="hod-section-title">📊 HOD Dashboard <span style="font-size:0.68rem;font-weight:400;color:var(--ink-mute);">live</span></div>
+        <div id="hodDashboard" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px;"></div>
+        <div id="hodWardBreakdown" style="margin-top:4px;"></div>
+        <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap;">
+          <button class="btn-outline" id="hodDashRefreshBtn" style="font-size:0.8rem;flex:1;">🔄 Refresh</button>
+          <button class="btn-outline" id="hodDashExportBtn" style="font-size:0.8rem;flex:1;">⬇️ Export summary</button>
+        </div>
+      </div>
+
+      <!-- ══ LENGTH OF STAY ALERT ══ -->
+      <div class="hod-section">
+        <div class="hod-section-title">⏰ Length of Stay Alert</div>
+        <p style="font-size:0.82rem;color:var(--ink-soft);margin:0 0 10px;">Flag patients who have been admitted longer than the threshold. Shown on bed cards.</p>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;">
+          <div class="form-field" style="flex:1;min-width:100px;">
+            <label>Antenatal (days)</label>
+            <input type="number" id="los_antenatal" min="1" max="60" placeholder="e.g. 5" style="width:100%;">
+          </div>
+          <div class="form-field" style="flex:1;min-width:100px;">
+            <label>Postnatal (days)</label>
+            <input type="number" id="los_postnatal" min="1" max="60" placeholder="e.g. 3" style="width:100%;">
+          </div>
+          <div class="form-field" style="flex:1;min-width:100px;">
+            <label>Gynae (days)</label>
+            <input type="number" id="los_gynae" min="1" max="60" placeholder="e.g. 5" style="width:100%;">
+          </div>
+        </div>
+        <button class="btn-primary" id="los_saveBtn" style="margin-top:8px;width:100%;">Save thresholds</button>
+        <div id="los_msg" style="font-size:0.8rem;margin-top:6px;display:none;"></div>
+      </div>
+
+      <!-- ══ AUDIT TRAIL VIEWER ══ -->
+      <div class="hod-section">
+        <div class="hod-section-title">📋 Audit Trail Viewer</div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;">
+          <input type="text" id="auditSearch" placeholder="🔍 Search name, type, staff…" style="flex:2;min-width:140px;font-size:0.8rem;padding:6px 10px;border:0.5px solid var(--line);border-radius:8px;background:var(--paper);color:var(--ink);">
+          <select id="auditTypeFilter" style="flex:1;min-width:100px;font-size:0.8rem;padding:6px 8px;border:0.5px solid var(--line);border-radius:8px;background:var(--paper);color:var(--ink);">
+            <option value="">All types</option>
+            <option value="admit">Admit</option>
+            <option value="discharge">Discharge</option>
+            <option value="progress">Progress</option>
+            <option value="transfer">Transfer</option>
+            <option value="handover">Handover</option>
+            <option value="approve">Staff approve</option>
+            <option value="deactivate">Deactivate</option>
+            <option value="auto-delete">Auto-delete</option>
+          </select>
+          <select id="auditWardFilter" style="flex:1;min-width:100px;font-size:0.8rem;padding:6px 8px;border:0.5px solid var(--line);border-radius:8px;background:var(--paper);color:var(--ink);">
+            <option value="">All wards</option>
+          </select>
+        </div>
+        <div style="display:flex;gap:6px;margin-bottom:8px;flex-wrap:wrap;">
+          <input type="date" id="auditDateFrom" style="flex:1;font-size:0.8rem;padding:5px 8px;border:0.5px solid var(--line);border-radius:8px;background:var(--paper);color:var(--ink);">
+          <input type="date" id="auditDateTo" style="flex:1;font-size:0.8rem;padding:5px 8px;border:0.5px solid var(--line);border-radius:8px;background:var(--paper);color:var(--ink);">
+          <button class="btn-outline" id="auditFilterBtn" style="font-size:0.8rem;padding:5px 12px;white-space:nowrap;">Filter</button>
+          <button class="btn-outline" id="auditResetBtn" style="font-size:0.8rem;padding:5px 10px;">Reset</button>
+        </div>
+        <div id="auditTimeline" style="max-height:320px;overflow-y:auto;display:flex;flex-direction:column;gap:4px;"></div>
+        <div id="auditCount" style="font-size:0.75rem;color:var(--ink-mute);margin-top:6px;text-align:right;"></div>
+        <div style="display:flex;gap:8px;margin-top:8px;">
+          <button class="btn-outline" id="auditExportCSVBtn" style="font-size:0.78rem;flex:1;">⬇️ CSV</button>
+          <button class="btn-outline" id="auditExportJSONBtn" style="font-size:0.78rem;flex:1;">⬇️ JSON</button>
+        </div>
+      </div>
+
+      <!-- ══ STAFF PERFORMANCE LOG ══ -->
+      <div class="hod-section">
+        <div class="hod-section-title">👥 Staff Activity Log <span style="font-size:0.68rem;font-weight:400;color:var(--ink-mute);">HOD only</span></div>
+        <p style="font-size:0.82rem;color:var(--ink-soft);margin:0 0 10px;">Activity from the audit trail — not punitive, for visibility only.</p>
+        <div style="display:flex;gap:6px;margin-bottom:8px;flex-wrap:wrap;align-items:center;">
+          <select id="perfPeriod" style="font-size:0.8rem;padding:5px 8px;border:0.5px solid var(--line);border-radius:8px;background:var(--paper);color:var(--ink);">
+            <option value="7">Last 7 days</option>
+            <option value="30">Last 30 days</option>
+            <option value="1">Today</option>
+          </select>
+          <button class="btn-outline" id="perfRefreshBtn" style="font-size:0.8rem;padding:5px 12px;">Refresh</button>
+          <button class="btn-outline" id="perfExportBtn" style="font-size:0.8rem;padding:5px 12px;">⬇️ Export</button>
+        </div>
+        <div id="perfTable" style="overflow-x:auto;"></div>
+      </div>
+
+      <!-- ══ CHANGE LEAD PIN ══ -->
       <!-- Section: Change Lead PIN -->
       <div class="hod-section">
         <div class="hod-section-title">🔒 Change Lead PIN</div>

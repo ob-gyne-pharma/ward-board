@@ -324,6 +324,12 @@
     loadStaffList();
     renderHodHistWardFilter();
     renderHodHistory();
+    // New features
+    renderHodDashboard();
+    renderAuditTimeline();
+    renderAuditWardFilter();
+    renderStaffPerformance();
+    loadLosThresholds();
     ov.classList.add("show");
   }
 
@@ -2178,6 +2184,8 @@
     if(patient.allergy){
       html += '<div class="allergy-banner"><span class="al-icon">⚠️</span><span>ALLERGY: '+escapeHtml(patient.allergy)+'</span></div>';
     }
+    // Length of stay alert
+    if(window.getLosFlag) html += window.getLosFlag(patient);
 
     // Flag chips
     if(patient.flags && patient.flags.length){
@@ -4695,6 +4703,398 @@
   window.addEventListener("online",  function(){ window.setOfflineBanner(false); });
   window.addEventListener("offline", function(){ window.setOfflineBanner(true); });
   if(!navigator.onLine) setOfflineBanner(true);
+
+  /* ══════════════════════════════════════════════════════════
+     FEATURE 8 — HOD DASHBOARD
+     Live summary: occupancy, acuity, LOS, admissions/discharges today
+  ══════════════════════════════════════════════════════════ */
+  function renderHodDashboard(){
+    var el = document.getElementById("hodDashboard");
+    var wb = document.getElementById("hodWardBreakdown");
+    if(!el) return;
+
+    // Collect stats across all wards
+    var totalBeds = 0, occupied = 0, urgent = 0, review = 0, stable = 0;
+    var admissionsToday = 0, dischargesToday = 0;
+    var losTotal = 0, losCount = 0;
+    var labourCount = 0;
+    var today = new Date().toDateString();
+
+    // Count discharges from hodLog today
+    (state.hodLog || []).forEach(function(e){
+      if(!e.time) return;
+      var d = new Date(e.time);
+      if(d.toDateString() !== today) return;
+      if(e.type === "admit")     admissionsToday++;
+      if(e.type === "discharge") dischargesToday++;
+    });
+
+    var wardRows = [];
+    (state.wardOrder || []).forEach(function(wid){
+      var w = state.wards[wid];
+      if(!w) return;
+      var rooms = w.rooms || {};
+      var wOcc = 0, wUrgent = 0, wReview = 0, wStable = 0, wLab = 0;
+      var cap = w.roomCount ? w.roomCount * 2 : 24;
+      totalBeds += cap;
+      Object.values(rooms).forEach(function(p){
+        if(!p || !p.name) return;
+        wOcc++; occupied++;
+        if(p.acuity === "urgent")      { wUrgent++; urgent++; }
+        else if(p.acuity === "review") { wReview++; review++; }
+        else                           { wStable++; stable++; }
+        if(p.type === "labour") wLab++;
+        if(p.admitted){
+          var days = Math.floor((Date.now() - new Date(p.admitted).getTime()) / 86400000);
+          losTotal += days; losCount++;
+        }
+      });
+      labourCount += wLab;
+      wardRows.push({ name: w.name, occ: wOcc, cap: cap, urgent: wUrgent, review: wReview, stable: wStable, labour: wLab });
+    });
+
+    var avgLOS = losCount ? (losTotal / losCount).toFixed(1) : "—";
+    var occPct = totalBeds ? Math.round(occupied / totalBeds * 100) : 0;
+
+    // Stat cards
+    function statCard(icon, label, value, col, sub){
+      return '<div style="background:var(--paper);border:0.5px solid var(--line);border-radius:12px;padding:12px 14px;border-top:3px solid '+col+';">' +
+        '<div style="font-size:1.6rem;font-weight:800;color:'+col+';line-height:1;">'+value+'</div>' +
+        '<div style="font-size:0.72rem;font-weight:600;color:var(--ink-soft);margin-top:3px;">'+icon+' '+label+'</div>' +
+        (sub ? '<div style="font-size:0.68rem;color:var(--ink-mute);margin-top:2px;">'+sub+'</div>' : '') +
+      '</div>';
+    }
+
+    el.innerHTML =
+      statCard("🛏️","Occupied", occupied+"/"+totalBeds, "var(--accent)", occPct+"% occupancy") +
+      statCard("🔴","Urgent",   urgent,  "var(--red)",    urgent ? "Needs attention now" : "All clear") +
+      statCard("🟡","Review",   review,  "var(--amber)",  review+" patients to review") +
+      statCard("📅","Avg LOS",  avgLOS+"d", "var(--purple)", "across "+losCount+" patients") +
+      statCard("⬆️","Admitted today",   admissionsToday,  "var(--accent)", "since midnight") +
+      statCard("⬇️","Discharged today", dischargesToday,  "var(--gynae)",  "since midnight") +
+      (labourCount ? statCard("🤱","In labour", labourCount, "#c0286e", "active labour patients") : "") +
+      statCard("🟢","Stable",   stable,  "var(--accent)", stable+" patients stable");
+
+    // Ward breakdown table
+    if(wb){
+      var tableHtml = '<div style="font-size:0.72rem;font-weight:600;color:var(--ink-mute);text-transform:uppercase;letter-spacing:.05em;margin-bottom:6px;">Ward breakdown</div>';
+      tableHtml += '<div style="display:flex;flex-direction:column;gap:4px;">';
+      wardRows.forEach(function(r){
+        var pct = r.cap ? Math.round(r.occ/r.cap*100) : 0;
+        var barCol = r.urgent ? "var(--red)" : r.review ? "var(--amber)" : "var(--accent)";
+        tableHtml += '<div style="background:var(--paper);border:0.5px solid var(--line);border-radius:8px;padding:8px 12px;">' +
+          '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">' +
+            '<span style="font-size:0.82rem;font-weight:600;">'+escapeHtml(r.name)+'</span>' +
+            '<span style="font-size:0.78rem;color:var(--ink-mute);">'+r.occ+'/'+r.cap+
+              (r.urgent ? ' · <span style="color:var(--red);">'+r.urgent+' urgent</span>' : '')+
+              (r.review ? ' · <span style="color:var(--amber);">'+r.review+' review</span>' : '')+
+            '</span>' +
+          '</div>' +
+          '<div style="height:5px;background:var(--line-soft);border-radius:3px;">' +
+            '<div style="height:5px;width:'+pct+'%;background:'+barCol+';border-radius:3px;transition:width .3s;"></div>' +
+          '</div>' +
+        '</div>';
+      });
+      tableHtml += '</div>';
+      wb.innerHTML = tableHtml;
+    }
+  }
+
+  // Refresh + export buttons
+  (function(){
+    var rb = document.getElementById("hodDashRefreshBtn");
+    var eb = document.getElementById("hodDashExportBtn");
+    if(rb) rb.onclick = function(){ renderHodDashboard(); showToast("Dashboard refreshed"); };
+    if(eb) eb.onclick = function(){
+      var data = { exportedAt: nowISO(), exportedBy: getStaffName()||"Lead", summary: {} };
+      var el = document.getElementById("hodDashboard");
+      if(el) data.summary.html = el.innerText;
+      var blob = new Blob([JSON.stringify(data,null,2)], {type:"application/json"});
+      var a = document.createElement("a"); a.href = URL.createObjectURL(blob);
+      a.download = "ward-board-dashboard-"+new Date().toISOString().slice(0,10)+".json";
+      document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    };
+  })();
+
+  /* ══════════════════════════════════════════════════════════
+     FEATURE 9 — LENGTH OF STAY ALERT
+     Configurable per patient type — flag on bed card if exceeded
+  ══════════════════════════════════════════════════════════ */
+  var LOS_KEY = "wb_los_thresholds";
+
+  function getLosThresholds(){
+    try { return JSON.parse(localStorage.getItem(LOS_KEY)) || { antenatal:5, postnatal:3, gynae:5, labour:1 }; }
+    catch(e){ return { antenatal:5, postnatal:3, gynae:5, labour:1 }; }
+  }
+
+  function loadLosThresholds(){
+    var t = getLosThresholds();
+    var fields = ["antenatal","postnatal","gynae"];
+    fields.forEach(function(f){
+      var el = document.getElementById("los_"+f);
+      if(el) el.value = t[f] || "";
+    });
+  }
+
+  function isLosExceeded(patient){
+    if(!patient || !patient.admitted) return false;
+    var t = getLosThresholds();
+    var days = Math.floor((Date.now() - new Date(patient.admitted).getTime()) / 86400000);
+    var threshold = t[patient.type];
+    return threshold && days >= threshold ? days : false;
+  }
+
+  (function(){
+    var btn = document.getElementById("los_saveBtn");
+    var msg = document.getElementById("los_msg");
+    if(!btn) return;
+    btn.onclick = function(){
+      var t = { antenatal: parseInt(document.getElementById("los_antenatal").value)||5,
+                postnatal:  parseInt(document.getElementById("los_postnatal").value)||3,
+                gynae:      parseInt(document.getElementById("los_gynae").value)||5,
+                labour:     1 };
+      localStorage.setItem(LOS_KEY, JSON.stringify(t));
+      if(msg){ msg.style.display="block"; msg.textContent="✓ Thresholds saved"; msg.style.color="var(--accent)"; setTimeout(function(){ msg.style.display="none"; },2000); }
+      render(); // re-render cards with new thresholds
+      showToast("✓ LOS thresholds saved");
+    };
+  })();
+
+  // Inject LOS badge into bed card rendering
+  // This is called from renderBedCard — patch isOverdue to also check LOS
+  var _origIsOverdue = isOverdue;
+  // Add LOS flag to bed card body — called in renderBedCard after allergy banner
+  window.getLosFlag = function(patient){
+    var days = isLosExceeded(patient);
+    if(!days) return "";
+    var t = getLosThresholds();
+    var threshold = t[patient.type] || 5;
+    return '<div style="display:flex;align-items:center;gap:5px;background:#fff4e5;border:0.5px solid var(--amber);border-radius:7px;padding:4px 8px;font-size:0.75rem;font-weight:600;color:var(--amber);margin-bottom:4px;">' +
+      '⏰ Long stay: Day '+days+' <span style="font-weight:400;color:var(--ink-mute);">(threshold: '+threshold+'d)</span>' +
+    '</div>';
+  };
+
+  /* ══════════════════════════════════════════════════════════
+     FEATURE 10 — AUDIT TRAIL VIEWER
+     In-app searchable timeline with filters
+  ══════════════════════════════════════════════════════════ */
+  function renderAuditWardFilter(){
+    var sel = document.getElementById("auditWardFilter");
+    if(!sel) return;
+    // Keep first option
+    while(sel.options.length > 1) sel.remove(1);
+    (state.wardOrder||[]).forEach(function(id){
+      var w = state.wards[id];
+      if(!w) return;
+      var o = document.createElement("option");
+      o.value = w.name; o.textContent = w.name;
+      sel.appendChild(o);
+    });
+  }
+
+  var _auditFiltered = [];
+
+  function renderAuditTimeline(opts){
+    opts = opts || {};
+    var container = document.getElementById("auditTimeline");
+    var countEl   = document.getElementById("auditCount");
+    if(!container) return;
+
+    var log = (state.hodLog || []).slice().reverse(); // newest first
+
+    // Apply filters
+    var search    = (document.getElementById("auditSearch")     ? document.getElementById("auditSearch").value.trim().toLowerCase()     : "");
+    var typeF     = (document.getElementById("auditTypeFilter") ? document.getElementById("auditTypeFilter").value                       : "");
+    var wardF     = (document.getElementById("auditWardFilter") ? document.getElementById("auditWardFilter").value                       : "");
+    var dateFrom  = (document.getElementById("auditDateFrom")   ? document.getElementById("auditDateFrom").value                        : "");
+    var dateTo    = (document.getElementById("auditDateTo")     ? document.getElementById("auditDateTo").value                          : "");
+
+    _auditFiltered = log.filter(function(e){
+      if(typeF   && e.type !== typeF) return false;
+      if(wardF   && e.ward !== wardF) return false;
+      if(search  && !((e.detail||"").toLowerCase().includes(search) ||
+                      (e.by||"").toLowerCase().includes(search)     ||
+                      (e.ward||"").toLowerCase().includes(search)   ||
+                      (e.type||"").toLowerCase().includes(search))) return false;
+      if(dateFrom || dateTo){
+        var t = new Date(e.time);
+        if(dateFrom && t < new Date(dateFrom)) return false;
+        if(dateTo   && t > new Date(dateTo + "T23:59:59")) return false;
+      }
+      return true;
+    });
+
+    if(!_auditFiltered.length){
+      container.innerHTML = '<div style="color:var(--ink-mute);font-size:0.82rem;padding:12px;text-align:center;">No entries match the filter.</div>';
+      if(countEl) countEl.textContent = "0 entries";
+      return;
+    }
+
+    var TYPE_ICON = { admit:"🛏️", discharge:"🏠", progress:"📝", transfer:"🔀", handover:"📋",
+                      approve:"✅", reject:"❌", deactivate:"🔒", reactivate:"🔓", restore:"♻️",
+                      "auto-delete":"🗑️", theatre:"🏥", "ward-round":"⏱️", default:"•" };
+    var TYPE_COL  = { admit:"var(--accent)", discharge:"var(--gynae)", progress:"var(--purple)",
+                      transfer:"var(--amber)", handover:"var(--blue)", urgent:"var(--red)",
+                      approve:"var(--accent)", deactivate:"var(--red)", restore:"var(--amber)" };
+
+    var html = "";
+    _auditFiltered.forEach(function(e){
+      var icon = TYPE_ICON[e.type] || TYPE_ICON.default;
+      var col  = TYPE_COL[e.type]  || "var(--ink-mute)";
+      var t    = e.time ? new Date(e.time).toLocaleString([],{day:"2-digit",month:"short",year:"numeric",hour:"2-digit",minute:"2-digit"}) : "—";
+      html +=
+        '<div style="display:flex;gap:10px;padding:8px 10px;border-radius:9px;background:var(--paper);border:0.5px solid var(--line);align-items:flex-start;">' +
+          '<div style="font-size:1.1rem;padding-top:1px;flex-shrink:0;">'+icon+'</div>' +
+          '<div style="flex:1;min-width:0;">' +
+            '<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">' +
+              '<span style="font-size:0.72rem;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:'+col+';">'+escapeHtml(e.type||"")+'</span>' +
+              (e.ward ? '<span style="font-size:0.7rem;color:var(--ink-mute);">'+escapeHtml(e.ward)+'</span>' : '') +
+              '<span style="font-size:0.68rem;color:var(--ink-mute);margin-left:auto;white-space:nowrap;">'+t+'</span>' +
+            '</div>' +
+            '<div style="font-size:0.8rem;color:var(--ink);margin-top:2px;">'+escapeHtml(e.detail||"")+'</div>' +
+            (e.by ? '<div style="font-size:0.72rem;color:var(--ink-mute);margin-top:1px;">by '+escapeHtml(e.by)+'</div>' : '') +
+          '</div>' +
+        '</div>';
+    });
+    container.innerHTML = html;
+    if(countEl) countEl.textContent = _auditFiltered.length + " of " + log.length + " entries";
+  }
+
+  // Wire audit filter controls
+  (function(){
+    var filterBtn = document.getElementById("auditFilterBtn");
+    var resetBtn  = document.getElementById("auditResetBtn");
+    var searchEl  = document.getElementById("auditSearch");
+    var csvBtn    = document.getElementById("auditExportCSVBtn");
+    var jsonBtn   = document.getElementById("auditExportJSONBtn");
+
+    if(filterBtn) filterBtn.onclick = function(){ renderAuditTimeline(); };
+    if(resetBtn)  resetBtn.onclick  = function(){
+      ["auditSearch","auditTypeFilter","auditWardFilter","auditDateFrom","auditDateTo"].forEach(function(id){
+        var el = document.getElementById(id); if(el) el.value = "";
+      });
+      renderAuditTimeline();
+    };
+    if(searchEl) searchEl.addEventListener("input", function(){
+      clearTimeout(searchEl._t);
+      searchEl._t = setTimeout(function(){ renderAuditTimeline(); }, 300);
+    });
+
+    // Reuse existing downloadAudit function but filtered
+    function exportFiltered(fmt){
+      var rows = _auditFiltered.map(function(e, i){
+        return { index:i+1, timestamp:e.time||"", type:e.type||"", ward:e.ward||"", detail:e.detail||"", by:e.by||"" };
+      });
+      var date = new Date().toISOString().slice(0,10);
+      var blob, url;
+      if(fmt === "json"){
+        blob = new Blob([JSON.stringify({ exportedAt:nowISO(), entries:rows },null,2)], {type:"application/json"});
+      } else {
+        var q=function(v){ v=String(v||""); return /[,"\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v; };
+        var hdr = ["#","Timestamp","Type","Ward","Detail","By"].map(q).join(",");
+        blob = new Blob([hdr+"\n"+rows.map(function(r){ return [r.index,r.timestamp,r.type,r.ward,r.detail,r.by].map(q).join(","); }).join("\n")], {type:"text/csv"});
+      }
+      url = URL.createObjectURL(blob);
+      var a = document.createElement("a"); a.href=url; a.download="audit-filtered-"+date+"."+fmt;
+      document.body.appendChild(a); a.click(); document.body.removeChild(a); URL.revokeObjectURL(url);
+      showToast("✓ Exported "+rows.length+" entries");
+    }
+    if(csvBtn)  csvBtn.onclick  = function(){ exportFiltered("csv");  };
+    if(jsonBtn) jsonBtn.onclick = function(){ exportFiltered("json"); };
+  })();
+
+  /* ══════════════════════════════════════════════════════════
+     FEATURE 11 — STAFF PERFORMANCE LOG
+     Activity counts per staff member from hodLog
+  ══════════════════════════════════════════════════════════ */
+  function renderStaffPerformance(){
+    var container = document.getElementById("perfTable");
+    if(!container) return;
+
+    var period = parseInt((document.getElementById("perfPeriod")||{}).value || "7");
+    var cutoff = Date.now() - period * 86400000;
+    var log    = (state.hodLog || []).filter(function(e){ return e.time && new Date(e.time).getTime() > cutoff; });
+
+    // Aggregate by staff member
+    var staffMap = {};
+    log.forEach(function(e){
+      var name = e.by || "Unknown";
+      if(!staffMap[name]) staffMap[name] = { name:name, admit:0, discharge:0, progress:0, handover:0, transfer:0, approve:0, other:0, total:0 };
+      var s = staffMap[name];
+      s.total++;
+      var t = e.type || "other";
+      if(s[t] !== undefined) s[t]++; else s.other++;
+    });
+
+    var rows = Object.values(staffMap).sort(function(a,b){ return b.total - a.total; });
+
+    if(!rows.length){
+      container.innerHTML = '<div style="color:var(--ink-mute);font-size:0.82rem;padding:8px;">No activity in this period.</div>';
+      return;
+    }
+
+    var maxTotal = rows[0].total || 1;
+
+    var html = '<table style="width:100%;border-collapse:collapse;font-size:0.78rem;">' +
+      '<thead><tr style="border-bottom:1px solid var(--line);">' +
+        '<th style="text-align:left;padding:5px 6px;color:var(--ink-mute);font-weight:600;">Staff</th>' +
+        '<th style="text-align:center;padding:5px 4px;color:var(--ink-mute);">Admits</th>' +
+        '<th style="text-align:center;padding:5px 4px;color:var(--ink-mute);">Discharge</th>' +
+        '<th style="text-align:center;padding:5px 4px;color:var(--ink-mute);">Progress</th>' +
+        '<th style="text-align:center;padding:5px 4px;color:var(--ink-mute);">Handover</th>' +
+        '<th style="text-align:center;padding:5px 4px;color:var(--ink-mute);">Total</th>' +
+      '</tr></thead><tbody>';
+
+    rows.forEach(function(s){
+      var pct = Math.round(s.total / maxTotal * 100);
+      var barCol = s.total >= maxTotal * 0.7 ? "var(--accent)" : s.total >= maxTotal * 0.3 ? "var(--amber)" : "var(--line)";
+      html += '<tr style="border-bottom:0.5px solid var(--line-soft);">' +
+        '<td style="padding:7px 6px;">' +
+          '<div style="font-weight:600;color:var(--ink);">'+escapeHtml(s.name)+'</div>' +
+          '<div style="height:3px;background:var(--line-soft);border-radius:2px;margin-top:3px;width:120px;">' +
+            '<div style="height:3px;width:'+pct+'%;background:'+barCol+';border-radius:2px;"></div>' +
+          '</div>' +
+        '</td>' +
+        '<td style="text-align:center;padding:7px 4px;color:var(--accent);">'+(s.admit||"—")+'</td>' +
+        '<td style="text-align:center;padding:7px 4px;color:var(--gynae);">'+(s.discharge||"—")+'</td>' +
+        '<td style="text-align:center;padding:7px 4px;color:var(--purple);">'+(s.progress||"—")+'</td>' +
+        '<td style="text-align:center;padding:7px 4px;color:var(--blue);">'+(s.handover||"—")+'</td>' +
+        '<td style="text-align:center;padding:7px 4px;font-weight:700;color:var(--ink);">'+s.total+'</td>' +
+      '</tr>';
+    });
+    html += '</tbody></table>';
+    container.innerHTML = html;
+  }
+
+  // Wire perf controls
+  (function(){
+    var rb  = document.getElementById("perfRefreshBtn");
+    var exp = document.getElementById("perfExportBtn");
+    var per = document.getElementById("perfPeriod");
+    if(rb)  rb.onclick  = function(){ renderStaffPerformance(); };
+    if(per) per.onchange = function(){ renderStaffPerformance(); };
+    if(exp) exp.onclick = function(){
+      var period = parseInt((per||{}).value||"7");
+      var cutoff = Date.now() - period * 86400000;
+      var log = (state.hodLog||[]).filter(function(e){ return e.time && new Date(e.time).getTime()>cutoff; });
+      var staffMap = {};
+      log.forEach(function(e){
+        var n=e.by||"Unknown";
+        if(!staffMap[n]) staffMap[n]={name:n,total:0};
+        staffMap[n].total++;
+        staffMap[n][e.type||"other"] = (staffMap[n][e.type||"other"]||0)+1;
+      });
+      var rows = Object.values(staffMap).sort(function(a,b){ return b.total-a.total; });
+      var q=function(v){ v=String(v||""); return /[,"\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v; };
+      var hdr=["Staff","Admits","Discharge","Progress","Handover","Transfer","Total"].map(q).join(",");
+      var csv=rows.map(function(s){ return [s.name,s.admit||0,s.discharge||0,s.progress||0,s.handover||0,s.transfer||0,s.total].map(q).join(","); }).join("\n");
+      var blob=new Blob([hdr+"\n"+csv],{type:"text/csv"});
+      var a=document.createElement("a"); a.href=URL.createObjectURL(blob);
+      a.download="staff-activity-"+new Date().toISOString().slice(0,10)+".csv";
+      document.body.appendChild(a); a.click(); document.body.removeChild(a);
+      showToast("✓ Staff activity exported");
+    };
+  })();
 
   /* ══════════════════════════════════════════════════════════
      VOICE ADMIT — local speech parsing, zero cost, offline-ready

@@ -1376,3 +1376,32 @@
 }
 .ward-lock-hard { background: var(--red-soft); color: var(--red); border: 1px solid var(--red-mid); }
 .ward-lock-soft { background: var(--amber-soft); color: var(--amber); border: 1px solid var(--amber-mid); }
+
+  /* ── HOD Dashboard ──────────────────────────────────────── */
+  #hodDashboard {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+  #hodDashboard > div {
+    transition: transform 0.12s;
+  }
+  #hodDashboard > div:hover { transform: translateY(-1px); }
+
+  /* ── Audit timeline ─────────────────────────────────────── */
+  #auditTimeline {
+    scrollbar-width: thin;
+    scrollbar-color: var(--line) transparent;
+  }
+  #auditTimeline::-webkit-scrollbar { width: 4px; }
+  #auditTimeline::-webkit-scrollbar-thumb { background: var(--line); border-radius: 2px; }
+
+  /* ── Staff perf table ───────────────────────────────────── */
+  #perfTable table th { font-size: 0.72rem; }
+  #perfTable table tr:hover td { background: var(--accent-soft); }
+
+  /* Dark mode overrides */
+  :root[data-theme="dark"] #hodDashboard > div { border-color: var(--line); }
+  :root[data-theme="dark"] #auditTimeline > div { background: var(--paper); border-color: var(--line); }
+  :root[data-theme="dark"] #perfTable table tr:hover td { background: var(--accent-soft); }

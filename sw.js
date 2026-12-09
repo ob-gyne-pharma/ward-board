@@ -7,7 +7,7 @@
 */
 
 // v3.7 — UI redesign, Labour Room, PWA install fix
-const CACHE_NAME = 'ward-board-v3.9.0';
+const CACHE_NAME = 'ward-board-v3.10.0';
 
 // Use absolute paths so SW works correctly under /ward-board/ scope on GitHub Pages
 const BASE = '/ward-board';
