@@ -1417,3 +1417,19 @@
     background: var(--red-soft); border-color: var(--red); color: var(--red);
     animation: mic-pulse 1.2s ease-in-out infinite;
   }
+
+  /* ── Quick admit chips ──────────────────────────────────── */
+  .qa-label { font-size:0.7rem; font-weight:600; text-transform:uppercase; letter-spacing:.06em; color:var(--ink-mute); margin-bottom:5px; }
+  .qa-label span { text-transform:none; letter-spacing:0; font-weight:400; }
+  .qa-hint { font-size:0.76rem; color:var(--ink-soft); }
+  .qa-chips { display:flex; flex-wrap:wrap; gap:6px; }
+  .qa-chip {
+    padding:7px 13px; border-radius:999px; border:0.5px solid var(--line);
+    background:var(--paper); color:var(--ink); font-size:0.82rem; cursor:pointer;
+    transition:all .12s; user-select:none; min-height:34px;
+  }
+  .qa-chip:active { transform:scale(.96); }
+  .qa-chip.on { background:var(--accent); border-color:var(--accent); color:#fff; font-weight:600; }
+  .qa-chip.acu-review.on { background:var(--amber); border-color:var(--amber); }
+  .qa-chip.acu-urgent.on { background:var(--red); border-color:var(--red); }
+  .qa-select { font-size:0.8rem; padding:7px 10px; border-radius:999px; border:0.5px solid var(--line); background:var(--paper); color:var(--ink); }

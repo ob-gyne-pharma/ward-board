@@ -668,12 +668,23 @@
 
       <!-- Tab switcher -->
       <div style="display:flex;border-bottom:0.5px solid var(--line-soft);">
-        <button id="tabVoiceBtn" class="smart-admit-tab active" data-tab="voice">🎤 Voice</button>
+        <button id="tabQuickBtn" class="smart-admit-tab active" data-tab="quick">⚡ Quick</button>
+        <button id="tabVoiceBtn" class="smart-admit-tab" data-tab="voice">🎤 Voice</button>
         <button id="tabPhotoBtn" class="smart-admit-tab" data-tab="photo">📷 Photo</button>
       </div>
 
+      <!-- QUICK TAB — tap, don't type -->
+      <div id="smartTabQuick" style="padding:10px 18px;display:flex;flex-direction:column;gap:10px;">
+        <div class="qa-hint">Type the name above, then tap. No speech, no typing, works offline.</div>
+        <div><div class="qa-label">Type</div><div id="qaType" class="qa-chips"></div></div>
+        <div><div class="qa-label">Diagnosis <span>(tap one or more — or type above)</span></div><div id="qaDx" class="qa-chips"></div></div>
+        <div id="qaWeeksWrap"><div class="qa-label">Gestation</div>
+          <select id="qaWeeks" class="qa-select"><option value="">— weeks —</option></select></div>
+        <div><div class="qa-label">Acuity</div><div id="qaAcuity" class="qa-chips"></div></div>
+      </div>
+
       <!-- VOICE TAB -->
-      <div id="smartTabVoice" style="padding:10px 18px;display:flex;flex-direction:column;gap:8px;">
+      <div id="smartTabVoice" style="padding:10px 18px;display:none;flex-direction:column;gap:8px;">
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
           <button id="voiceAdmitBtn" class="btn-outline" style="display:flex;align-items:center;gap:6px;font-size:0.85rem;padding:8px 14px;border-radius:999px;border-color:var(--accent);color:var(--accent);">
             🎤 <span id="voiceBtnLabel">Voice admit</span>
@@ -718,13 +729,28 @@
           <input id="photoFileInput" type="file" accept="image/*" style="display:none;">
           <input id="photoCameraInput" type="file" accept="image/*" capture="environment" style="display:none;">
         </div>
-        <!-- Image preview + OCR overlay -->
-        <div id="photoPreviewWrap" style="display:none;position:relative;border-radius:10px;overflow:hidden;border:0.5px solid var(--line);">
-          <img id="photoPreviewImg" style="width:100%;display:block;max-height:220px;object-fit:contain;background:#000;">
-          <canvas id="photoOcrCanvas" style="display:none;"></canvas>
-          <div id="photoOcrSpinner" style="display:none;position:absolute;inset:0;background:rgba(0,0,0,0.5);display:flex;align-items:center;justify-content:center;color:#fff;font-size:0.85rem;">
-            🔍 Reading text…
-          </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+          <select id="photoLang" class="qa-select" title="Language of the text in the photo">
+            <option value="eng">Text is: English</option>
+            <option value="eng+ara">English + Arabic</option>
+            <option value="ara">Arabic only</option>
+            <option value="hin">Hindi</option>
+            <option value="urd">Urdu</option>
+          </select>
+          <label style="font-size:0.78rem;display:flex;align-items:center;gap:4px;color:var(--ink-soft);"><input type="checkbox" id="photoEnhance" checked> Enhance image</label>
+        </div>
+        <div id="photoTips" style="font-size:0.74rem;color:var(--ink-soft);background:var(--accent-soft);border-radius:8px;padding:6px 10px;line-height:1.5;">
+          For best results: hold the phone straight in front of the screen, avoid glare, fill the frame with the text. Then <strong>drag a box</strong> around just the part you need.
+        </div>
+        <div id="photoPreviewWrap" style="display:none;position:relative;border-radius:10px;overflow:hidden;border:0.5px solid var(--line);background:#000;text-align:center;">
+          <img id="photoPreviewImg" alt="" style="display:none;">
+          <canvas id="photoCropCanvas" style="max-width:100%;touch-action:none;cursor:crosshair;"></canvas>
+          <div id="photoOcrSpinner" style="display:none;position:absolute;inset:0;background:rgba(0,0,0,0.5);align-items:center;justify-content:center;color:#fff;font-size:0.85rem;">🔍 Reading text…</div>
+        </div>
+        <div id="photoReadRow" style="display:none;gap:8px;flex-wrap:wrap;">
+          <button id="photoReadBtn" class="btn-primary" style="font-size:0.82rem;padding:7px 14px;border-radius:999px;">🔍 Read selected area</button>
+          <button id="photoResetSel" class="btn-outline" style="font-size:0.8rem;padding:6px 12px;border-radius:999px;">Whole image</button>
+        </div>
         </div>
         <!-- Extracted text — tappable words -->
         <div id="photoTextArea" style="display:none;flex-direction:column;gap:6px;">

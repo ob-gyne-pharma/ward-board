@@ -5648,211 +5648,308 @@
   })();
 
   /* ══════════════════════════════════════════════════════════
+     QUICK ADMIT — tap type / diagnosis / acuity. No speech, no typing.
+  ══════════════════════════════════════════════════════════ */
+  (function(){
+    var TYPES = [["antenatal","Antenatal"],["postnatal","Postnatal"],["gynae","Gynae"],["labour","🤱 Labour"]];
+    var ACU   = [["stable","Stable"],["review","Needs review"],["urgent","Urgent"]];
+    var DX = {
+      antenatal: ["Pre-eclampsia","Gestational diabetes","Hypertension in pregnancy","PPROM","Preterm labour","Threatened miscarriage","Placenta praevia","Antepartum haemorrhage","IUGR / FGR","Reduced fetal movements","Induction of labour","Elective LSCS","Obstetric cholestasis"],
+      postnatal: ["Post-LSCS day care","Post-SVD care","PPH","Post-partum pre-eclampsia","Wound infection","Puerperal sepsis","Retained placenta"],
+      gynae:     ["Ovarian cyst","Uterine fibroid","Ectopic pregnancy","Miscarriage","Endometriosis","PCOS","Abnormal uterine bleeding","Pelvic inflammatory disease","Hysterectomy"],
+      labour:    ["Active labour","Induction of labour","Augmentation","Prolonged labour","Fetal distress","Emergency LSCS","Preterm labour","PPROM"]
+    };
+    var elType = document.getElementById("qaType"), elDx = document.getElementById("qaDx"),
+        elAcu = document.getElementById("qaAcuity"), elWeeks = document.getElementById("qaWeeks"),
+        elWeeksWrap = document.getElementById("qaWeeksWrap");
+    if(!elType || !elDx || !elAcu) return;
+
+    function curType(){ var b = document.querySelector("#typeToggle .type-btn.active"); return b ? b.dataset.type : "antenatal"; }
+    function curAcu(){ var b = document.querySelector("#acuityToggle .acuity-btn.active"); return b ? b.dataset.acuity : "stable"; }
+    function dxList(){
+      var el = document.getElementById("f_diagnosis");
+      return (el && el.value) ? el.value.split(/\s*,\s*/).filter(Boolean) : [];
+    }
+    function chip(label, on, cls, fn){
+      var b = document.createElement("button");
+      b.type = "button"; b.className = "qa-chip" + (cls ? " " + cls : "") + (on ? " on" : ""); b.textContent = label;
+      b.onclick = fn; return b;
+    }
+
+    function refresh(){
+      var t = curType(), a = curAcu(), cur = dxList();
+      elType.innerHTML = ""; elDx.innerHTML = ""; elAcu.innerHTML = "";
+      TYPES.forEach(function(x){
+        elType.appendChild(chip(x[1], x[0] === t, "", function(){
+          setTypeUI(x[0]);
+          refresh();
+        }));
+      });
+      (DX[t] || []).forEach(function(name){
+        var on = cur.indexOf(name) !== -1;
+        elDx.appendChild(chip(name, on, "", function(){
+          var el = document.getElementById("f_diagnosis"); if(!el) return;
+          var list = dxList(), i = list.indexOf(name);
+          if(i === -1) list.push(name); else list.splice(i, 1);
+          el.value = list.join(", ");
+          el.dispatchEvent(new Event("input", { bubbles:true }));
+          refresh();
+        }));
+      });
+      var other = chip("Other… (type above)", false, "", function(){
+        var el = document.getElementById("f_diagnosis"); if(el){ el.focus(); el.scrollIntoView({ block:"center", behavior:"smooth" }); }
+      });
+      elDx.appendChild(other);
+      ACU.forEach(function(x){
+        elAcu.appendChild(chip(x[1], x[0] === a, "acu-" + x[0], function(){ setAcuityUI(x[0]); refresh(); }));
+      });
+      if(elWeeksWrap) elWeeksWrap.style.display = (t === "antenatal" || t === "labour") ? "block" : "none";
+    }
+
+    if(elWeeks){
+      for(var w = 12; w <= 42; w++){ var o = document.createElement("option"); o.value = w; o.textContent = w + " weeks"; elWeeks.appendChild(o); }
+      elWeeks.onchange = function(){
+        if(!elWeeks.value) return;
+        var v = elWeeks.value + "+0 weeks";
+        ["f_gestation","fl_gestation"].forEach(function(id){ var el = document.getElementById(id); if(el) el.value = v; });
+      };
+    }
+
+    // keep chips in sync when the form is changed elsewhere / modal reopened
+    var ov = document.getElementById("patientOverlay");
+    if(ov && window.MutationObserver){
+      new MutationObserver(function(){ if(ov.classList.contains("show")) refresh(); }).observe(ov, { attributes:true, attributeFilter:["class"] });
+    }
+    ["typeToggle","acuityToggle"].forEach(function(id){
+      var el = document.getElementById(id);
+      if(el) el.addEventListener("click", function(){ setTimeout(refresh, 0); });
+    });
+    var dxIn = document.getElementById("f_diagnosis");
+    if(dxIn) dxIn.addEventListener("input", function(){ clearTimeout(dxIn._qa); dxIn._qa = setTimeout(refresh, 250); });
+    refresh();
+  })();
+
+  /* ══════════════════════════════════════════════════════════
      SMART ADMIT — Tab switcher (Voice / Photo)
   ══════════════════════════════════════════════════════════ */
   (function(){
     var tabs = document.querySelectorAll(".smart-admit-tab");
-    var paneVoice = document.getElementById("smartTabVoice");
-    var panePhoto = document.getElementById("smartTabPhoto");
-    if(!tabs.length) return;
+    var panes = { quick:"smartTabQuick", voice:"smartTabVoice", photo:"smartTabPhoto" };
     tabs.forEach(function(tab){
       tab.onclick = function(){
         tabs.forEach(function(t){ t.classList.remove("active"); });
         tab.classList.add("active");
-        var t = tab.dataset.tab;
-        if(paneVoice) paneVoice.style.display = t === "voice" ? "flex" : "none";
-        if(panePhoto) panePhoto.style.display = t === "photo" ? "flex" : "none";
+        Object.keys(panes).forEach(function(k){
+          var p = document.getElementById(panes[k]);
+          if(p) p.style.display = (k === tab.dataset.tab) ? "flex" : "none";
+        });
       };
     });
   })();
 
   /* ══════════════════════════════════════════════════════════
-     PHOTO OCR — Take/upload HIS screen photo → extract text
-     → tap words/lines to assign to fields
-     Uses Tesseract.js (loaded from CDN) — free, runs in browser
+     PHOTO OCR — pick/take photo → (optional) drag a box → enhance → read
+     → tap words/lines to assign to fields. Tesseract.js, runs in browser.
   ══════════════════════════════════════════════════════════ */
   (function(){
-    var captureBtn    = document.getElementById("photoCaptureBtn");
-    var uploadBtn     = document.getElementById("photoUploadBtn");
-    var fileInput     = document.getElementById("photoFileInput");
-    var cameraInput   = document.getElementById("photoCameraInput");
-    var previewWrap   = document.getElementById("photoPreviewWrap");
-    var previewImg    = document.getElementById("photoPreviewImg");
-    var ocrSpinner    = document.getElementById("photoOcrSpinner");
-    var textArea      = document.getElementById("photoTextArea");
-    var wordCloud     = document.getElementById("photoWordCloud");
-    var lineList      = document.getElementById("photoLineList");
-    var fieldTarget   = document.getElementById("photoFieldTarget");
-    var photoStatus   = document.getElementById("photoStatus");
-    var clearBtn      = document.getElementById("photoClearBtn");
-    var viewWords     = document.getElementById("photoViewWords");
-    var viewLines     = document.getElementById("photoViewLines");
+    function $(id){ return document.getElementById(id); }
+    var captureBtn=$("photoCaptureBtn"), uploadBtn=$("photoUploadBtn"),
+        fileInput=$("photoFileInput"), cameraInput=$("photoCameraInput"),
+        previewWrap=$("photoPreviewWrap"), canvas=$("photoCropCanvas"),
+        spinner=$("photoOcrSpinner"), readRow=$("photoReadRow"),
+        readBtn=$("photoReadBtn"), resetSel=$("photoResetSel"),
+        langSel=$("photoLang"), enhanceChk=$("photoEnhance"),
+        textArea=$("photoTextArea"), wordCloud=$("photoWordCloud"), lineList=$("photoLineList"),
+        fieldTarget=$("photoFieldTarget"), statusEl=$("photoStatus"), clearBtn=$("photoClearBtn"),
+        viewWords=$("photoViewWords"), viewLines=$("photoViewLines");
+    if(!captureBtn || !canvas) return;
 
-    if(!captureBtn) return;
+    var srcImg = null, scale = 1, sel = null, dragging = false, startPt = null, objUrl = null;
 
-    // ── Load Tesseract.js from CDN (lazy, only when photo tab used) ──
-    var tesseractLoaded = false;
-    var tesseractLoading = false;
+    function setStatus(msg, col){ if(statusEl){ statusEl.textContent = msg; statusEl.style.color = col || "var(--ink-mute)"; } }
 
+    // ── tesseract loader ──
+    var tLoaded = false, tLoading = false;
     function loadTesseract(cb){
-      if(tesseractLoaded){ cb(); return; }
-      if(tesseractLoading){ setTimeout(function(){ loadTesseract(cb); }, 300); return; }
-      tesseractLoading = true;
+      if(tLoaded){ cb(); return; }
+      if(tLoading){ setTimeout(function(){ loadTesseract(cb); }, 300); return; }
+      tLoading = true;
       var s = document.createElement("script");
       s.src = "https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js";
-      s.onload = function(){ tesseractLoaded = true; cb(); };
-      s.onerror = function(){
-        setPhotoStatus("⚠️ Could not load OCR library. Check your internet connection.", "var(--red)");
-      };
+      s.onload = function(){ tLoaded = true; cb(); };
+      s.onerror = function(){ tLoading = false; setStatus("⚠️ Could not load the reader. Needs internet the first time.", "var(--red)"); };
       document.head.appendChild(s);
     }
 
-    function setPhotoStatus(msg, col){
-      if(photoStatus){ photoStatus.textContent = msg; photoStatus.style.color = col||"var(--ink-mute)"; }
+    // ── draw preview + selection box ──
+    function redraw(){
+      if(!srcImg) return;
+      var ctx = canvas.getContext("2d");
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(srcImg, 0, 0, canvas.width, canvas.height);
+      if(sel && sel.w > 4 && sel.h > 4){
+        ctx.fillStyle = "rgba(0,0,0,0.55)";
+        ctx.fillRect(0, 0, canvas.width, sel.y);
+        ctx.fillRect(0, sel.y + sel.h, canvas.width, canvas.height - sel.y - sel.h);
+        ctx.fillRect(0, sel.y, sel.x, sel.h);
+        ctx.fillRect(sel.x + sel.w, sel.y, canvas.width - sel.x - sel.w, sel.h);
+        ctx.strokeStyle = "#1aa088"; ctx.lineWidth = 2;
+        ctx.strokeRect(sel.x, sel.y, sel.w, sel.h);
+      }
     }
+    function layoutCanvas(){
+      var maxW = Math.min(previewWrap.clientWidth || 340, 560), maxH = 320;
+      scale = Math.min(maxW / srcImg.naturalWidth, maxH / srcImg.naturalHeight, 1);
+      canvas.width  = Math.round(srcImg.naturalWidth  * scale);
+      canvas.height = Math.round(srcImg.naturalHeight * scale);
+      redraw();
+    }
+    function ptFromEvent(e){
+      var r = canvas.getBoundingClientRect();
+      return { x: (e.clientX - r.left) * canvas.width / r.width, y: (e.clientY - r.top) * canvas.height / r.height };
+    }
+    canvas.addEventListener("pointerdown", function(e){
+      if(!srcImg) return;
+      dragging = true; startPt = ptFromEvent(e); sel = null;
+      try { canvas.setPointerCapture(e.pointerId); } catch(_){}
+    });
+    canvas.addEventListener("pointermove", function(e){
+      if(!dragging) return;
+      var p = ptFromEvent(e);
+      sel = { x: Math.max(0, Math.min(startPt.x, p.x)), y: Math.max(0, Math.min(startPt.y, p.y)),
+              w: Math.min(canvas.width,  Math.abs(p.x - startPt.x)), h: Math.min(canvas.height, Math.abs(p.y - startPt.y)) };
+      redraw();
+    });
+    function endDrag(){
+      if(!dragging) return; dragging = false;
+      if(sel && (sel.w < 12 || sel.h < 12)) sel = null;
+      redraw();
+      if(readBtn) readBtn.textContent = sel ? "🔍 Read selected area" : "🔍 Read whole image";
+    }
+    canvas.addEventListener("pointerup", endDrag);
+    canvas.addEventListener("pointercancel", endDrag);
 
-    // ── Process image file ────────────────────────────────────
-    function processImage(file){
-      if(!file || !file.type.startsWith("image/")){ setPhotoStatus("Please select an image file.", "var(--amber)"); return; }
-      setPhotoStatus("Loading image…", "var(--ink-mute)");
-      var reader = new FileReader();
-      reader.onload = function(e){
-        if(previewImg){ previewImg.src = e.target.result; }
-        if(previewWrap){ previewWrap.style.display = "block"; }
-        if(textArea){ textArea.style.display = "none"; }
-        if(ocrSpinner){ ocrSpinner.style.display = "flex"; }
-        setPhotoStatus("🔍 Reading text from image…", "var(--accent)");
-
-        loadTesseract(function(){
-          // Run OCR — support Arabic + English + Hindi + Urdu
-          Tesseract.recognize(
-            e.target.result,
-            "ara+eng+hin+urd",
-            { logger: function(m){ if(m.status === "recognizing text") setPhotoStatus("🔍 Reading… " + Math.round(m.progress*100) + "%", "var(--accent)"); } }
-          ).then(function(result){
-            if(ocrSpinner){ ocrSpinner.style.display = "none"; }
-            var text = result.data.text || "";
-            if(!text.trim()){ setPhotoStatus("No text found in image. Try a clearer photo.", "var(--amber)"); return; }
-            renderOCRResult(text);
-          }).catch(function(err){
-            if(ocrSpinner){ ocrSpinner.style.display = "none"; }
-            setPhotoStatus("OCR failed: " + (err.message||err), "var(--red)");
-          });
-        });
+    // ── load image file ──
+    function loadFile(file){
+      if(!file || !/^image\//.test(file.type)){ setStatus("Please choose an image.", "var(--amber)"); return; }
+      if(objUrl) URL.revokeObjectURL(objUrl);
+      objUrl = URL.createObjectURL(file);
+      var img = new Image();
+      img.onload = function(){
+        srcImg = img; sel = null;
+        previewWrap.style.display = "block";
+        if(readRow) readRow.style.display = "flex";
+        if(textArea) textArea.style.display = "none";
+        layoutCanvas();
+        if(readBtn) readBtn.textContent = "🔍 Read whole image";
+        setStatus("Drag a box around the text you need (best accuracy), then tap Read.", "var(--ink-soft)");
       };
-      reader.readAsDataURL(file);
+      img.onerror = function(){ setStatus("Could not open that image.", "var(--red)"); };
+      img.src = objUrl;
     }
 
-    // ── Render OCR result as tappable words and lines ─────────
-    function renderOCRResult(text){
-      var lines = text.split("\n").map(function(l){ return l.trim(); }).filter(function(l){ return l.length > 0; });
-      var allWords = [];
-      lines.forEach(function(l){ l.split(/\s+/).forEach(function(w){ if(w.length > 0) allWords.push(w); }); });
+    // ── prepare pixels: crop → resize → grayscale → auto-contrast ──
+    function prepare(){
+      var sx = 0, sy = 0, sw = srcImg.naturalWidth, sh = srcImg.naturalHeight;
+      if(sel){ sx = sel.x / scale; sy = sel.y / scale; sw = sel.w / scale; sh = sel.h / scale; }
+      var target = 1800, f = Math.max(0.5, Math.min(3, target / sw));
+      if(sw * f > 2600) f = 2600 / sw;
+      var w = Math.max(1, Math.round(sw * f)), h = Math.max(1, Math.round(sh * f));
+      var c = document.createElement("canvas"); c.width = w; c.height = h;
+      var ctx = c.getContext("2d", { willReadFrequently: true });
+      ctx.imageSmoothingQuality = "high";
+      ctx.drawImage(srcImg, sx, sy, sw, sh, 0, 0, w, h);
+      if(enhanceChk && enhanceChk.checked){
+        var d = ctx.getImageData(0, 0, w, h), px = d.data, hist = new Uint32Array(256), i, g;
+        for(i = 0; i < px.length; i += 4){
+          g = Math.round(0.299*px[i] + 0.587*px[i+1] + 0.114*px[i+2]);
+          px[i] = px[i+1] = px[i+2] = g; hist[g]++;
+        }
+        var total = w * h, lo = 0, hi = 255, acc = 0;
+        for(i = 0; i < 256; i++){ acc += hist[i]; if(acc >= total * 0.02){ lo = i; break; } }
+        acc = 0;
+        for(i = 255; i >= 0; i--){ acc += hist[i]; if(acc >= total * 0.02){ hi = i; break; } }
+        if(hi - lo < 20){ lo = 0; hi = 255; }
+        var rng = hi - lo;
+        for(i = 0; i < px.length; i += 4){
+          g = Math.max(0, Math.min(255, Math.round((px[i] - lo) * 255 / rng)));
+          px[i] = px[i+1] = px[i+2] = g;
+        }
+        ctx.putImageData(d, 0, 0);
+      }
+      return c;
+    }
 
-      // Word cloud
+    function runOCR(){
+      if(!srcImg){ setStatus("Choose a photo first.", "var(--amber)"); return; }
+      var lang = langSel ? langSel.value : "eng";
+      if(spinner) spinner.style.display = "flex";
+      if(textArea) textArea.style.display = "none";
+      setStatus("🔍 Reading… (first time downloads the language data)", "var(--accent)");
+      loadTesseract(function(){
+        var work;
+        try { work = prepare(); } catch(err){ if(spinner) spinner.style.display = "none"; setStatus("Could not process image: " + err.message, "var(--red)"); return; }
+        Tesseract.recognize(work, lang, { logger: function(m){
+          if(m.status === "recognizing text") setStatus("🔍 Reading… " + Math.round(m.progress * 100) + "%", "var(--accent)");
+        }}).then(function(r){
+          if(spinner) spinner.style.display = "none";
+          var text = (r.data.text || "").trim();
+          if(!text){ setStatus("No text found. Try a tighter box, less glare, or a straighter angle.", "var(--amber)"); return; }
+          renderResult(text);
+        }).catch(function(err){
+          if(spinner) spinner.style.display = "none";
+          setStatus("Reading failed: " + (err.message || err), "var(--red)");
+        });
+      });
+    }
+
+    function renderResult(text){
+      var lines = text.split("\n").map(function(l){ return l.trim(); }).filter(Boolean);
+      var words = [];
+      lines.forEach(function(l){ l.split(/\s+/).forEach(function(w){ if(w) words.push(w); }); });
       if(wordCloud){
         wordCloud.innerHTML = "";
-        allWords.forEach(function(word){
-          var span = document.createElement("span");
-          span.className = "ocr-word";
-          span.textContent = word;
-          span.onclick = function(){
-            assignToField(word, span);
-          };
-          wordCloud.appendChild(span);
+        words.forEach(function(w){
+          var sp = document.createElement("span"); sp.className = "ocr-word"; sp.textContent = w;
+          sp.onclick = function(){ assign(w, sp); }; wordCloud.appendChild(sp);
         });
       }
-
-      // Line list
       if(lineList){
         lineList.innerHTML = "";
-        lines.forEach(function(line){
-          var div = document.createElement("div");
-          div.className = "ocr-line";
-          div.textContent = line;
-          div.onclick = function(){
-            assignToField(line, div);
-          };
-          lineList.appendChild(div);
+        lines.forEach(function(l){
+          var dv = document.createElement("div"); dv.className = "ocr-line"; dv.textContent = l;
+          dv.onclick = function(){ assign(l, dv); }; lineList.appendChild(dv);
         });
       }
-
-      if(textArea){ textArea.style.display = "flex"; }
-      setPhotoStatus("✓ " + allWords.length + " words found — tap to assign to fields", "var(--accent)");
+      if(textArea) textArea.style.display = "flex";
+      setStatus("✓ " + words.length + " words found — wrong text? just tap the field and type it.", "var(--accent)");
     }
 
-    // ── Assign tapped text to selected field ──────────────────
-    function assignToField(text, el){
-      var targetId = fieldTarget ? fieldTarget.value : "f_name";
-      var targetEl = document.getElementById(targetId);
-      if(!targetEl){ setPhotoStatus("Field not found.", "var(--red)"); return; }
-
-      // If field already has content, append with separator
-      var existing = targetEl.value.trim();
-      if(existing){
-        // For name/age/diagnosis — replace; for situation/plan/labs — append
-        var appendFields = ["f_situation","f_plan","f_labs","f_labs_general"];
-        if(appendFields.indexOf(targetId) !== -1){
-          targetEl.value = existing + " " + text;
-        } else {
-          targetEl.value = text;
-        }
-      } else {
-        targetEl.value = text;
-      }
-
-      // Visual feedback — mark assigned
-      el.classList.add("assigned");
-      setTimeout(function(){ el.classList.remove("assigned"); }, 1200);
-
-      // Advance field target to next logical field
-      var fieldOrder = ["f_name","f_age","f_diagnosis","f_gestation","f_situation","f_plan"];
-      var idx = fieldOrder.indexOf(targetId);
-      if(idx !== -1 && idx < fieldOrder.length - 1 && fieldTarget){
-        fieldTarget.value = fieldOrder[idx + 1];
-      }
-
-      setPhotoStatus("✓ Assigned to " + (fieldTarget ? fieldTarget.options[fieldTarget.selectedIndex].text : targetId), "var(--accent)");
-      showToast("✓ Text assigned to " + (fieldTarget ? fieldTarget.options[fieldTarget.selectedIndex].text : targetId));
+    function assign(text, el){
+      var id = fieldTarget ? fieldTarget.value : "f_name", t = document.getElementById(id);
+      if(!t){ setStatus("Field not found.", "var(--red)"); return; }
+      var existing = t.value.trim();
+      t.value = (existing && ["f_situation","f_plan","f_labs","f_labs_general"].indexOf(id) !== -1) ? existing + " " + text : text;
+      el.classList.add("assigned"); setTimeout(function(){ el.classList.remove("assigned"); }, 1200);
+      var order = ["f_name","f_age","f_diagnosis","f_gestation","f_situation","f_plan"], i = order.indexOf(id);
+      if(i !== -1 && i < order.length - 1 && fieldTarget) fieldTarget.value = order[i + 1];
+      showToast("✓ Assigned to " + (fieldTarget ? fieldTarget.options[fieldTarget.selectedIndex].text : id));
     }
 
-    // ── Word / Line view toggle ───────────────────────────────
-    if(viewWords) viewWords.onclick = function(){
-      viewWords.dataset.active = "1";
-      viewWords.style.borderColor = "var(--accent)";
-      viewWords.style.color = "var(--accent)";
-      viewLines.style.borderColor = "";
-      viewLines.style.color = "";
-      if(wordCloud) wordCloud.style.display = "block";
-      if(lineList)  lineList.style.display = "none";
-    };
-    if(viewLines) viewLines.onclick = function(){
-      viewLines.dataset.active = "1";
-      viewLines.style.borderColor = "var(--accent)";
-      viewLines.style.color = "var(--accent)";
-      viewWords.style.borderColor = "";
-      viewWords.style.color = "";
-      if(wordCloud) wordCloud.style.display = "none";
-      if(lineList)  lineList.style.display = "flex";
-    };
-
-    // ── Clear ─────────────────────────────────────────────────
+    if(viewWords) viewWords.onclick = function(){ if(wordCloud) wordCloud.style.display = "block"; if(lineList) lineList.style.display = "none"; };
+    if(viewLines) viewLines.onclick = function(){ if(wordCloud) wordCloud.style.display = "none"; if(lineList) lineList.style.display = "flex"; };
+    if(readBtn)  readBtn.onclick  = runOCR;
+    if(resetSel) resetSel.onclick = function(){ sel = null; redraw(); if(readBtn) readBtn.textContent = "🔍 Read whole image"; };
     if(clearBtn) clearBtn.onclick = function(){
-      if(wordCloud) wordCloud.innerHTML = "";
-      if(lineList)  lineList.innerHTML = "";
-      if(previewWrap) previewWrap.style.display = "none";
-      if(textArea) textArea.style.display = "none";
-      if(previewImg) previewImg.src = "";
-      setPhotoStatus("", "");
+      srcImg = null; sel = null;
+      if(wordCloud) wordCloud.innerHTML = ""; if(lineList) lineList.innerHTML = "";
+      if(previewWrap) previewWrap.style.display = "none"; if(readRow) readRow.style.display = "none";
+      if(textArea) textArea.style.display = "none"; setStatus("", "");
     };
-
-    // ── Button handlers ───────────────────────────────────────
-    if(captureBtn) captureBtn.onclick = function(){ if(cameraInput) cameraInput.click(); };
-    if(uploadBtn)  uploadBtn.onclick  = function(){ if(fileInput)   fileInput.click(); };
-
-    if(cameraInput) cameraInput.onchange = function(e){ if(e.target.files[0]) processImage(e.target.files[0]); };
-    if(fileInput)   fileInput.onchange   = function(e){ if(e.target.files[0]) processImage(e.target.files[0]); };
-
+    captureBtn.onclick = function(){ if(cameraInput) cameraInput.click(); };
+    if(uploadBtn)   uploadBtn.onclick   = function(){ if(fileInput) fileInput.click(); };
+    if(cameraInput) cameraInput.onchange = function(e){ if(e.target.files[0]) loadFile(e.target.files[0]); e.target.value = ""; };
+    if(fileInput)   fileInput.onchange   = function(e){ if(e.target.files[0]) loadFile(e.target.files[0]); e.target.value = ""; };
   })();
 
   /* ══════════════════════════════════════════════════════════
