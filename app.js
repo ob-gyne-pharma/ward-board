@@ -5154,6 +5154,8 @@
       { keys:["cholestasis","ركود صفراوي","حكة الحمل","गर्भावस्था में कोलेस्टेसिस","حمل میں کولیسٹیسس"], val:"Obstetric cholestasis" }
     ];
 
+    window._wbDxMap = DIAGNOSIS_MAP; // shared with field-by-field voice
+
     // ── Core parser — runs locally, zero cost ─────────────────
     function parseVoiceText(text){
       var t   = text.trim();
@@ -5502,6 +5504,147 @@
     if(closeBtn)  closeBtn.addEventListener("click",  cleanupVoice);
     if(cancelBtn) cancelBtn.addEventListener("click", cleanupVoice);
 
+  })();
+
+
+  /* ══════════════════════════════════════════════════════════
+     FIELD-BY-FIELD VOICE — one short phrase, one language, one field
+     Names use the "Speaking language" choice; age/diagnosis/notes
+     use the "Medical terms" language (English by default).
+     Fills the form field directly — still editable, nothing saved
+     until the nurse taps Save Patient.
+  ══════════════════════════════════════════════════════════ */
+  (function(){
+    var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if(!SR) return;
+
+    var FIELD_DEFS = [
+      { id:"f_name",      kind:"name" },
+      { id:"f_age",       kind:"age"  },
+      { id:"f_diagnosis", kind:"med"  },
+      { id:"f_allergy",   kind:"med"  },
+      { id:"f_situation", kind:"med", append:true },
+      { id:"f_plan",      kind:"med", append:true }
+    ];
+
+    function normDigits(s){
+      return s.replace(/[\u0660-\u0669]/g, function(d){ return String(d.charCodeAt(0)-0x0660); })
+              .replace(/[\u06F0-\u06F9]/g, function(d){ return String(d.charCodeAt(0)-0x06F0); })
+              .replace(/[\u0966-\u096F]/g, function(d){ return String(d.charCodeAt(0)-0x0966); });
+    }
+    function lev(a, b){
+      var m=a.length, n=b.length, i, j, prev, cur, tmp;
+      if(!m) return n; if(!n) return m;
+      prev = []; for(j=0;j<=n;j++) prev[j]=j;
+      for(i=1;i<=m;i++){
+        cur=[i];
+        for(j=1;j<=n;j++){
+          cur[j] = Math.min(prev[j]+1, cur[j-1]+1, prev[j-1] + (a.charAt(i-1)===b.charAt(j-1)?0:1));
+        }
+        prev=cur;
+      }
+      return prev[n];
+    }
+    function clean(s){ return s.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu," ").replace(/\s+/g," ").trim(); }
+
+    // Tolerant diagnosis matching — handles mishearing like "pre eclamsia"
+    function fuzzyDx(text){
+      var map = window._wbDxMap || [];
+      var t = clean(text), best = null, bestScore = 1;
+      if(!t) return null;
+      map.forEach(function(d){
+        d.keys.forEach(function(k){
+          var kk = clean(k);
+          if(!kk) return;
+          if(t.indexOf(kk) !== -1){ best = d.val; bestScore = 0; return; }
+          var r = lev(t, kk) / Math.max(t.length, kk.length);
+          if(r < bestScore){ bestScore = r; best = d.val; }
+        });
+      });
+      return bestScore <= 0.3 ? best : null;
+    }
+
+    function langFor(kind){
+      var nameSel = document.getElementById("voiceLang");
+      var medSel  = document.getElementById("voiceMedLang");
+      if(kind === "name") return (nameSel && nameSel.value && nameSel.value.indexOf(" ")===-1) ? nameSel.value : "ar-SA";
+      return (medSel && medSel.value) ? medSel.value : "en-US";
+    }
+
+    var active = null, activeBtn = null;
+
+    function resetBtn(b){ if(b){ b.classList.remove("on"); b.textContent = "🎤"; } }
+
+    function attach(def){
+      var inp = document.getElementById(def.id);
+      if(!inp || inp.dataset.micAttached) return;
+      var wrap = inp.closest(".form-field");
+      var lab  = wrap ? wrap.querySelector("label") : null;
+      if(!lab) return;
+      inp.dataset.micAttached = "1";
+
+      var b = document.createElement("button");
+      b.type = "button"; b.className = "field-mic"; b.textContent = "🎤";
+      b.title = "Dictate this field";
+      lab.appendChild(b);
+
+      b.onclick = function(ev){
+        ev.preventDefault(); ev.stopPropagation();
+        if(active){ var wasThis = (activeBtn === b); active.stop(); if(wasThis) return; }
+
+        var rec = new SR();
+        var base = def.append ? inp.value.trim() : "";
+        var heard = "";
+        rec.lang = langFor(def.kind);
+        rec.interimResults = true;
+        rec.continuous = false;
+        rec.maxAlternatives = 1;
+
+        rec.onstart = function(){
+          active = rec; activeBtn = b;
+          b.classList.add("on"); b.textContent = "⏹";
+          showToast("🎤 Listening (" + rec.lang + ") — speak one short phrase");
+        };
+        rec.onresult = function(e){
+          var txt = "";
+          for(var i=0;i<e.results.length;i++) txt += e.results[i][0].transcript;
+          heard = txt.trim();
+          inp.value = (base ? base + " " : "") + heard;
+        };
+        rec.onerror = function(e){
+          var msg = e.error === "not-allowed" || e.error === "service-not-allowed" ? "Microphone blocked — allow it in browser settings"
+                  : e.error === "no-speech" ? "Nothing heard — tap 🎤 and try again, closer to the phone"
+                  : e.error === "network" ? "Speech recognition needs an internet connection"
+                  : e.error === "language-not-supported" ? "This language isn't supported on this device"
+                  : e.error === "aborted" ? "" : "Voice error: " + e.error;
+          if(msg) showToast("⚠️ " + msg);
+          if(!heard) inp.value = base;
+        };
+        rec.onend = function(){
+          active = null; activeBtn = null; resetBtn(b);
+          if(!heard) return;
+          var norm = normDigits(heard);
+          if(def.kind === "age"){
+            var m = norm.match(/\d{1,3}/);
+            if(m){ inp.value = m[0] + "y"; }
+            else { inp.value = base; showToast("⚠️ No number heard for age"); }
+          } else if(def.id === "f_diagnosis"){
+            var dx = fuzzyDx(heard);
+            if(dx){ inp.value = dx; showToast("✓ Matched diagnosis: " + dx); }
+            else { showToast("Heard: “" + heard + "” — please check spelling"); }
+          } else if(def.kind === "name"){
+            inp.value = heard.split(/\s+/).map(function(w){
+              return /^[a-z]/i.test(w) ? w.charAt(0).toUpperCase() + w.slice(1) : w;
+            }).join(" ");
+          }
+          inp.dispatchEvent(new Event("input", { bubbles:true }));
+        };
+
+        try { rec.start(); } catch(err){ showToast("⚠️ Could not start microphone"); }
+      };
+    }
+
+    FIELD_DEFS.forEach(attach);
   })();
 
   /* ══════════════════════════════════════════════════════════

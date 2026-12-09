@@ -1405,3 +1405,15 @@
   :root[data-theme="dark"] #hodDashboard > div { border-color: var(--line); }
   :root[data-theme="dark"] #auditTimeline > div { background: var(--paper); border-color: var(--line); }
   :root[data-theme="dark"] #perfTable table tr:hover td { background: var(--accent-soft); }
+
+  /* ── Per-field mic buttons ──────────────────────────────── */
+  .field-mic {
+    margin-left: 8px; padding: 1px 9px;
+    border: 0.5px solid var(--accent); border-radius: 999px;
+    background: var(--paper); color: var(--accent);
+    font-size: 0.8rem; cursor: pointer; vertical-align: middle;
+  }
+  .field-mic.on {
+    background: var(--red-soft); border-color: var(--red); color: var(--red);
+    animation: mic-pulse 1.2s ease-in-out infinite;
+  }

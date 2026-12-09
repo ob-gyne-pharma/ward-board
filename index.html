@@ -683,10 +683,18 @@
             <option value="en-US">🇺🇸 English</option>
             <option value="hi-IN">🇮🇳 Hindi</option>
             <option value="ur-PK">🇵🇰 Urdu</option>
-            <option value="ar-SA en-US">🌐 Mixed</option>
+          </select>
+          <select id="voiceMedLang" title="Language for age, diagnosis and notes" style="font-size:0.8rem;padding:6px 10px;border-radius:999px;border:0.5px solid var(--line);background:var(--paper);color:var(--ink);">
+            <option value="en-US">Medical terms: English</option>
+            <option value="ar-SA">Medical terms: Arabic</option>
+            <option value="hi-IN">Medical terms: Hindi</option>
+            <option value="ur-PK">Medical terms: Urdu</option>
           </select>
           <span style="font-size:0.68rem;color:var(--accent);background:var(--accent-soft);padding:2px 7px;border-radius:999px;white-space:nowrap;">→ EN output</span>
           <span id="voiceStatus" style="font-size:0.78rem;color:var(--ink-mute);flex:1;min-width:0;"></span>
+        </div>
+        <div style="font-size:0.74rem;color:var(--ink-soft);background:var(--accent-soft);border-radius:8px;padding:6px 10px;line-height:1.5;">
+          <strong>Best accuracy:</strong> tap the 🎤 beside each field (Name, Age, Diagnosis…) and say one short phrase. Names use the first language box, everything else uses the second. The voice button below is for one language at a time.
         </div>
         <div id="voiceTranscript" style="display:none;background:var(--accent-soft);border:0.5px solid var(--accent);border-radius:10px;padding:8px 12px;font-size:0.82rem;color:var(--ink);min-height:36px;line-height:1.5;">
           <span id="voiceTranscriptText"></span>
