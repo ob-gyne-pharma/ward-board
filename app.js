@@ -5107,12 +5107,12 @@
     var ACUITY_WORDS = {
       urgent:   ["urgent","عاجل","حرج","خطر","طارئ","अत्यावश्यक","فوری","critical","خطير"],
       review:   ["review","مراجعة","مراجعه","راجع","समीक्षा","جائزہ","reassess","يراجع"],
-      stable:   ["stable","مستقر","ثابت","स्थिर","مستحکم","ok","okay","fine","جيد","بخير"]
+      stable:   ["stable","مستقر","ثابت","स्थिर","مستحکم","جيد","بخير"]
     };
 
     var TYPE_WORDS = {
-      antenatal: ["antenatal","ante","حامل","حوامل","pregnancy","pregnant","حمل","गर्भवती","حاملہ","antenatal","prenatal"],
-      postnatal: ["postnatal","post","بعد الولادة","postpartum","نفاس","प्रसवोत्तर","بعد از زایمان","after delivery","بعد الوضع"],
+      antenatal: ["antenatal","حامل","حوامل","pregnancy","pregnant","حمل","गर्भवती","حاملہ","antenatal","prenatal"],
+      postnatal: ["postnatal","بعد الولادة","postpartum","نفاس","प्रसवोत्तर","بعد از زایمان","after delivery","بعد الوضع"],
       labour:    ["labour","labor","مخاض","وضع","طلق","प्रसव","زچگی","delivering","في المخاض","active labour"],
       gynae:     ["gynae","gynaecology","gynecology","نسائية","نسائيه","نساء","स्त्री रोग","امراض نسواں","gyne"]
     };
@@ -5156,6 +5156,17 @@
 
     window._wbDxMap = DIAGNOSIS_MAP; // shared with field-by-field voice
 
+    // Whole-word matching so short keywords can't fire inside other words
+    function hasKey(low, key){
+      var k = String(key).toLowerCase();
+      if(/^[a-z0-9 \-]+$/.test(k)){
+        var esc = k.replace(/[-\/\\^$*+?.()|[\]{}]/g, "\\$&");
+        return new RegExp("(^|[^a-z0-9])" + esc + "($|[^a-z0-9])").test(low);
+      }
+      if(k.length >= 3) return low.indexOf(k) !== -1;
+      return (" " + low.replace(/[،,.؟?!]/g, " ") + " ").indexOf(" " + k + " ") !== -1;
+    }
+
     // ── Core parser — runs locally, zero cost ─────────────────
     function parseVoiceText(text){
       var t   = text.trim();
@@ -5165,6 +5176,10 @@
       // 1. Gravida/Para — G2P1
       var gm = t.match(GRAVIDA_RE);
       if(gm) result.gravida = "G"+gm[1]+"P"+gm[2];
+      else {
+        var gmAr = t.match(/جي\s*(\d+)\s*بي\s*(\d+)/);
+        if(gmAr) result.gravida = "G"+gmAr[1]+"P"+gmAr[2];
+      }
 
       // 2. Gestation — "36+2 weeks" or "36 weeks"
       var gestm = t.match(GESTATION_RE) || t.match(GESTATION_RE2);
@@ -5183,24 +5198,22 @@
       }
 
       // 4. Acuity
-      for(var ac in ACUITY_WORDS){
-        ACUITY_WORDS[ac].forEach(function(w){
-          if(low.indexOf(w.toLowerCase()) !== -1) result.acuity = ac;
-        });
-      }
+      ["urgent","review","stable"].forEach(function(ac){
+        if(result.acuity) return;
+        if(ACUITY_WORDS[ac].some(function(w){ return hasKey(low, w); })) result.acuity = ac;
+      });
 
       // 5. Patient type
       for(var tp in TYPE_WORDS){
-        TYPE_WORDS[tp].forEach(function(w){
-          if(low.indexOf(w.toLowerCase()) !== -1) result.type = tp;
-        });
+        if(result.type) break;
+        if(TYPE_WORDS[tp].some(function(w){ return hasKey(low, w); })) result.type = tp;
       }
 
       // 6. Diagnosis — longest match wins
       var bestDx = null, bestLen = 0;
       DIAGNOSIS_MAP.forEach(function(d){
         d.keys.forEach(function(k){
-          if(low.indexOf(k.toLowerCase()) !== -1 && k.length > bestLen){
+          if(hasKey(low, k) && k.length > bestLen){
             bestDx = d.val; bestLen = k.length;
           }
         });
@@ -5211,7 +5224,7 @@
       // Remove known non-name tokens, take leading words
       var cleaned = t
         // remove gravida
-        .replace(GRAVIDA_RE, "")
+        .replace(GRAVIDA_RE, "").replace(/جي\s*\d+\s*بي\s*\d+/, "")
         // remove gestation
         .replace(GESTATION_RE, "").replace(GESTATION_RE2, "")
         // remove age
@@ -5293,15 +5306,19 @@
         trySet("fl_gestation", parsed.gestation);
       }
       // Acuity
-      if(parsed.acuity && window.setAcuityUI) setAcuityUI(parsed.acuity);
+      if(parsed.acuity && typeof setAcuityUI === "function") setAcuityUI(parsed.acuity);
       // Type
-      if(parsed.type && window.setTypeUI) setTypeUI(parsed.type);
+      if(parsed.type && typeof setTypeUI === "function") setTypeUI(parsed.type);
       else if(parsed.type){
         // Fallback direct call
         var evt = document.querySelector('#typeToggle .type-btn[data-type="'+parsed.type+'"]');
         if(evt) evt.click();
       }
     }
+
+    window._wbParseVoice  = parseVoiceText;
+    window._wbBuildReview = buildReviewCard;
+    window._wbApplyParsed = applyParsedToForm;
 
     // ── Speech recognition setup ──────────────────────────────
     var SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -5561,7 +5578,7 @@
           if(r < bestScore){ bestScore = r; best = d.val; }
         });
       });
-      return bestScore <= 0.3 ? best : null;
+      return bestScore <= 0.18 ? best : null;
     }
 
     function langFor(kind){
@@ -5645,6 +5662,278 @@
     }
 
     FIELD_DEFS.forEach(attach);
+  })();
+
+  /* ══════════════════════════════════════════════════════════
+     SIMPLE ADMIT — one ⚡ Summary button for Diagnosis + Plan
+     (record / photo / type), everything else tucked under "More details".
+  ══════════════════════════════════════════════════════════ */
+  function splitSummary(text){
+    var t = String(text || "").replace(/\r/g, "").trim();
+    if(!t) return { dx:"", plan:"" };
+    var LABEL = /^\s*(?:diagnosis|dx|d\/x|التشخيص|تشخيص)\s*(?:is|هو)?\s*[:：\-–—]?\s*/i;
+    var MARK  = /(^|[\s.,;:؛،\n(\[])(plan|management|الخطة|الخطه|خطة|خطه)(?=$|[\s:：\-–—.,;،])\s*[:：\-–—]?\s*/i;
+    function tidy(s){ return s.replace(/^[\s.,;:،؛\-–—]+|[\s.,;:،؛\-–—]+$/g, ""); }
+    var m = MARK.exec(t), dx, plan;
+    if(m && /(?:birth|care|treatment|delivery)\s*$/i.test(t.slice(0, m.index + m[1].length))) m = null;
+    if(m){
+      dx = t.slice(0, m.index + m[1].length);
+      plan = t.slice(m.index + m[0].length);
+    } else {
+      var lines = t.split("\n").map(function(x){ return x.trim(); }).filter(Boolean);
+      if(lines.length >= 2){ dx = lines[0]; plan = lines.slice(1).join("\n"); }
+      else { dx = t; plan = ""; }
+    }
+    return { dx: tidy(dx.replace(LABEL, "")), plan: tidy(plan) };
+  }
+
+  (function(){
+    var body = document.querySelector("#patientOverlay .modal-body");
+    if(!body) return;
+    function $(id){ return document.getElementById(id); }
+    function fieldOf(id){ var el = $(id); return el ? el.closest(".form-field") : null; }
+
+    var nameRow   = $("f_name") ? $("f_name").closest(".form-row") : null;
+    var dxField   = fieldOf("f_diagnosis"), planField = fieldOf("f_plan"), unitField = fieldOf("f_unit");
+    var typeField = $("typeToggle")   ? $("typeToggle").closest(".form-field")   : null;
+    var acuField  = $("acuityToggle") ? $("acuityToggle").closest(".form-field") : null;
+    if(!nameRow || !dxField || !planField || !typeField || !acuField) return; // layout changed → leave untouched
+
+    var notice = null;
+    Array.prototype.forEach.call(body.children, function(c){ if(c.classList.contains("confidentiality-notice")) notice = c; });
+
+    // ── "More details" accordion ──
+    var more = document.createElement("details");
+    more.id = "moreDetails"; more.className = "more-details";
+    more.innerHTML = '<summary>➕ More details <span>تفاصيل أكتر — situation, vitals, labs, team…</span></summary><div class="more-body"></div>';
+    var moreBody = more.querySelector(".more-body");
+    if(unitField) moreBody.appendChild(unitField);
+
+    // ── Summary card (the one button) ──
+    var card = document.createElement("div");
+    card.id = "sumCard";
+    card.innerHTML =
+      '<button type="button" id="sumToggle" class="sum-main"><span class="sum-ic">⚡</span>' +
+        '<span><strong>Summary — Diagnosis &amp; Plan</strong><small>سجّل صوت · صوّر · أو اكتب — ويتحط في مكانه</small></span></button>' +
+      '<div id="sumPanel" class="sum-panel" style="display:none;">' +
+        '<div class="sum-row">' +
+          '<button type="button" id="sumMic" class="sum-btn">🎤 <span>تسجيل / Record</span></button>' +
+          '<button type="button" id="sumPhotoBtn" class="sum-btn">📷 <span>تصوير / Photo</span></button>' +
+          '<select id="sumLang" class="qa-select"><option value="en">English</option><option value="ar">العربية</option><option value="hi">हिन्दी</option><option value="ur">اردو</option></select>' +
+          '<input type="file" id="sumFile" accept="image/*" style="display:none;">' +
+        '</div>' +
+        '<textarea id="sumBox" rows="3" dir="auto" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="Speak, paste or type here…&#10;e.g. Pre-eclampsia 36 weeks. Plan: MgSO4, deliver tomorrow"></textarea>' +
+        '<div id="sumPhotoWrap" style="display:none;">' +
+          '<div class="sum-hint">اسحب مربع حوالين الكلام المطلوب (أدق) — drag a box around the text you need</div>' +
+          '<div class="sum-canvas-wrap"><canvas id="sumCanvas"></canvas></div>' +
+          '<div class="sum-row" style="margin-top:6px;"><button type="button" id="sumRead" class="btn-primary" style="font-size:0.82rem;padding:7px 14px;border-radius:999px;">🔍 Read whole image</button>' +
+          '<button type="button" id="sumWhole" class="btn-outline" style="font-size:0.8rem;padding:6px 12px;border-radius:999px;">Whole image</button></div>' +
+        '</div>' +
+        '<div id="sumStatus" class="sum-hint"></div>' +
+        '<div class="sum-row"><button type="button" id="sumUse" class="btn-primary" style="flex:1;">✓ حطها في Diagnosis &amp; Plan</button>' +
+          '<button type="button" id="sumClear" class="btn-outline">مسح</button></div>' +
+        '<div class="sum-hint">💡 قول كلمة <strong>Plan</strong> قبل الخطة: “Pre-eclampsia 36 weeks. Plan: MgSO4, deliver tomorrow”. من غيرها كل الكلام يروح Diagnosis. ميكروفون الكيبورد أدق من زر التسجيل.</div>' +
+      '</div>';
+
+    // ── Re-order: essentials on top, the rest inside "More details" ──
+    var keep = [notice, nameRow, dxField, planField, typeField, acuField];
+    Array.prototype.slice.call(body.children).forEach(function(c){
+      if(keep.indexOf(c) === -1) moreBody.appendChild(c);
+    });
+    [notice, nameRow, card, dxField, planField, typeField, acuField, more].forEach(function(n){ if(n) body.appendChild(n); });
+
+    // ── Other input tools (Quick / Dictate / Photo tabs) collapsed ──
+    var bar = $("voiceAdmitBar");
+    if(bar && bar.parentNode){
+      var tools = document.createElement("details");
+      tools.className = "more-details tools-details";
+      tools.innerHTML = '<summary>🧰 Other input tools <span>Quick buttons · Dictate · Photo tap-to-assign</span></summary>';
+      bar.parentNode.insertBefore(tools, bar);
+      tools.appendChild(bar);
+    }
+
+    // ── Elements ──
+    var toggle=$("sumToggle"), panel=$("sumPanel"), box=$("sumBox"), micBtn=$("sumMic"),
+        photoBtn=$("sumPhotoBtn"), fileIn=$("sumFile"), langSel=$("sumLang"), statusEl=$("sumStatus"),
+        useBtn=$("sumUse"), clearBtn=$("sumClear"), photoWrap=$("sumPhotoWrap"), canvas=$("sumCanvas"),
+        readBtn=$("sumRead"), wholeBtn=$("sumWhole");
+
+    function say(msg, col){ if(statusEl){ statusEl.textContent = msg; statusEl.style.color = col || "var(--ink-soft)"; } }
+    function openPanel(show){ panel.style.display = show ? "flex" : "none"; }
+    toggle.onclick = function(){ openPanel(panel.style.display === "none"); };
+
+    // ── 🎤 in-app recording (lower accuracy than the keyboard mic) ──
+    var SR = window.SpeechRecognition || window.webkitSpeechRecognition, rec = null, listening = false;
+    var SPEECH = { en:"en-US", ar:"ar-SA", hi:"hi-IN", ur:"ur-PK" };
+    function stopMic(){ if(rec && listening){ try{ rec.stop(); }catch(_){} } }
+    micBtn.onclick = function(){
+      if(listening){ stopMic(); return; }
+      if(!SR){ showToast("Recording isn’t supported here — use your keyboard’s 🎤 in the box"); box.focus(); return; }
+      rec = new SR(); rec.lang = SPEECH[langSel.value] || "en-US"; rec.continuous = true; rec.interimResults = true;
+      var base = box.value.trim(), finals = "";
+      rec.onstart = function(){ listening = true; micBtn.classList.add("rec"); micBtn.innerHTML = "⏹ <span>وقف / Stop</span>"; say("🔴 Recording…", "var(--red)"); };
+      rec.onresult = function(e){
+        var interim = "";
+        for(var i = e.resultIndex; i < e.results.length; i++){
+          if(e.results[i].isFinal) finals += e.results[i][0].transcript + " "; else interim += e.results[i][0].transcript;
+        }
+        box.value = (base ? base + " " : "") + finals + interim;
+      };
+      rec.onerror = function(e){
+        var m = e.error === "not-allowed" || e.error === "service-not-allowed" ? "Microphone blocked — allow it in browser settings"
+              : e.error === "no-speech" ? "Nothing heard — try again closer to the phone"
+              : e.error === "network" ? "Speech recognition needs internet" : e.error === "aborted" ? "" : "Voice error: " + e.error;
+        if(m) say("⚠️ " + m, "var(--amber)");
+      };
+      rec.onend = function(){ listening = false; micBtn.classList.remove("rec"); micBtn.innerHTML = "🎤 <span>تسجيل / Record</span>"; say("راجع الكلام وعدّل لو فيه غلط، وبعدين دوس ✓", "var(--ink-soft)"); };
+      try{ rec.start(); }catch(err){ say("⚠️ Could not start the microphone", "var(--amber)"); }
+    };
+
+    // ── 📷 photo → (optional box) → enhance → read → text into the box ──
+    var srcImg = null, scale = 1, sel = null, dragging = false, startPt = null, objUrl = null;
+    var OCRLANG = { en:"eng", ar:"ara+eng", hi:"hin+eng", ur:"urd+eng" };
+    function redraw(){
+      if(!srcImg) return;
+      var ctx = canvas.getContext("2d"); ctx.clearRect(0,0,canvas.width,canvas.height);
+      ctx.drawImage(srcImg, 0, 0, canvas.width, canvas.height);
+      if(sel && sel.w > 4 && sel.h > 4){
+        ctx.fillStyle = "rgba(0,0,0,0.55)";
+        ctx.fillRect(0,0,canvas.width,sel.y); ctx.fillRect(0,sel.y+sel.h,canvas.width,canvas.height-sel.y-sel.h);
+        ctx.fillRect(0,sel.y,sel.x,sel.h); ctx.fillRect(sel.x+sel.w,sel.y,canvas.width-sel.x-sel.w,sel.h);
+        ctx.strokeStyle = "#1aa088"; ctx.lineWidth = 2; ctx.strokeRect(sel.x, sel.y, sel.w, sel.h);
+      }
+    }
+    function pt(e){ var r = canvas.getBoundingClientRect(); return { x:(e.clientX-r.left)*canvas.width/r.width, y:(e.clientY-r.top)*canvas.height/r.height }; }
+    canvas.addEventListener("pointerdown", function(e){ if(!srcImg) return; dragging = true; startPt = pt(e); sel = null; try{ canvas.setPointerCapture(e.pointerId); }catch(_){} });
+    canvas.addEventListener("pointermove", function(e){
+      if(!dragging) return; var p = pt(e);
+      sel = { x:Math.max(0,Math.min(startPt.x,p.x)), y:Math.max(0,Math.min(startPt.y,p.y)), w:Math.min(canvas.width,Math.abs(p.x-startPt.x)), h:Math.min(canvas.height,Math.abs(p.y-startPt.y)) };
+      redraw();
+    });
+    function endDrag(){ if(!dragging) return; dragging = false; if(sel && (sel.w < 12 || sel.h < 12)) sel = null; redraw(); readBtn.textContent = sel ? "🔍 Read selected area" : "🔍 Read whole image"; }
+    canvas.addEventListener("pointerup", endDrag); canvas.addEventListener("pointercancel", endDrag);
+
+    photoBtn.onclick = function(){ fileIn.click(); };
+    fileIn.onchange = function(e){
+      var f = e.target.files && e.target.files[0]; e.target.value = "";
+      if(!f || !/^image\//.test(f.type)){ say("Please choose an image.", "var(--amber)"); return; }
+      if(objUrl) URL.revokeObjectURL(objUrl);
+      objUrl = URL.createObjectURL(f);
+      var img = new Image();
+      img.onload = function(){
+        srcImg = img; sel = null; photoWrap.style.display = "block";
+        var maxW = Math.min(panel.clientWidth || 320, 560), maxH = 320;
+        scale = Math.min(maxW / img.naturalWidth, maxH / img.naturalHeight, 1);
+        canvas.width = Math.round(img.naturalWidth * scale); canvas.height = Math.round(img.naturalHeight * scale);
+        redraw(); readBtn.textContent = "🔍 Read whole image";
+        say("اسحب مربع حوالين الكلام، وبعدين دوس Read.", "var(--ink-soft)");
+      };
+      img.onerror = function(){ say("Could not open that image.", "var(--red)"); };
+      img.src = objUrl;
+    };
+    wholeBtn.onclick = function(){ sel = null; redraw(); readBtn.textContent = "🔍 Read whole image"; };
+
+    function prepare(){
+      var sx=0, sy=0, sw=srcImg.naturalWidth, sh=srcImg.naturalHeight;
+      if(sel){ sx = sel.x/scale; sy = sel.y/scale; sw = sel.w/scale; sh = sel.h/scale; }
+      var f = Math.max(0.5, Math.min(3, 1800 / sw)); if(sw * f > 2600) f = 2600 / sw;
+      var w = Math.max(1, Math.round(sw*f)), h = Math.max(1, Math.round(sh*f));
+      var c = document.createElement("canvas"); c.width = w; c.height = h;
+      var ctx = c.getContext("2d", { willReadFrequently:true }); ctx.imageSmoothingQuality = "high";
+      ctx.drawImage(srcImg, sx, sy, sw, sh, 0, 0, w, h);
+      var d = ctx.getImageData(0,0,w,h), px = d.data, hist = new Uint32Array(256), i, g;
+      for(i=0;i<px.length;i+=4){ g = Math.round(0.299*px[i]+0.587*px[i+1]+0.114*px[i+2]); px[i]=px[i+1]=px[i+2]=g; hist[g]++; }
+      var total = w*h, lo = 0, hi = 255, acc = 0;
+      for(i=0;i<256;i++){ acc += hist[i]; if(acc >= total*0.02){ lo = i; break; } }
+      acc = 0; for(i=255;i>=0;i--){ acc += hist[i]; if(acc >= total*0.02){ hi = i; break; } }
+      if(hi - lo < 20){ lo = 0; hi = 255; }
+      for(i=0;i<px.length;i+=4){ g = Math.max(0,Math.min(255,Math.round((px[i]-lo)*255/(hi-lo)))); px[i]=px[i+1]=px[i+2]=g; }
+      ctx.putImageData(d,0,0); return c;
+    }
+    function withTesseract(cb){
+      if(window.Tesseract){ cb(); return; }
+      var s = document.createElement("script");
+      s.src = "https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js";
+      s.onload = cb; s.onerror = function(){ say("⚠️ Could not load the reader — needs internet the first time.", "var(--red)"); };
+      document.head.appendChild(s);
+    }
+    readBtn.onclick = function(){
+      if(!srcImg){ say("Choose a photo first.", "var(--amber)"); return; }
+      say("🔍 Reading… (first time downloads language data)", "var(--accent)");
+      withTesseract(function(){
+        var work; try{ work = prepare(); }catch(err){ say("Could not process image: " + err.message, "var(--red)"); return; }
+        Tesseract.recognize(work, OCRLANG[langSel.value] || "eng", { logger:function(m){ if(m.status === "recognizing text") say("🔍 Reading… " + Math.round(m.progress*100) + "%", "var(--accent)"); } })
+          .then(function(r){
+            var txt = (r.data.text || "").split("\n").map(function(l){ return l.trim(); }).filter(Boolean).join("\n");
+            if(!txt){ say("No text found — try a tighter box or less glare.", "var(--amber)"); return; }
+            box.value = (box.value.trim() ? box.value.trim() + "\n" : "") + txt;
+            say("✓ اتضاف الكلام فوق — امسح أي حاجة مش عايزها وعدّل، وبعدين دوس ✓", "var(--accent)");
+          }).catch(function(err){ say("Reading failed: " + (err.message || err), "var(--red)"); });
+      });
+    };
+
+    // ── ✓ Use: split into Diagnosis + Plan ──
+    useBtn.onclick = function(){
+      stopMic();
+      var r = splitSummary(box.value);
+      if(!r.dx && !r.plan){ say("مفيش كلام — سجّل أو صوّر أو اكتب الأول.", "var(--amber)"); return; }
+      var dx = $("f_diagnosis"), pl = $("f_plan");
+      if(r.dx && dx){ dx.value = r.dx; dx.dispatchEvent(new Event("input", { bubbles:true })); }
+      if(r.plan && pl){ pl.value = r.plan; pl.dispatchEvent(new Event("input", { bubbles:true })); }
+      openPanel(false);
+      showToast("✓ اتحطت — راجع Diagnosis و Plan تحت، وبعدين Save");
+      if(dx && dx.scrollIntoView) dx.scrollIntoView({ block:"center", behavior:"smooth" });
+    };
+    clearBtn.onclick = function(){ stopMic(); box.value = ""; photoWrap.style.display = "none"; srcImg = null; sel = null; say("", ""); };
+
+    // ── reset each time the window opens; auto-open "More" for labour ──
+    function curType(){ var b = document.querySelector("#typeToggle .type-btn.active"); return b ? b.dataset.type : "antenatal"; }
+    var ov = $("patientOverlay");
+    if(ov && window.MutationObserver){
+      new MutationObserver(function(){
+        if(!ov.classList.contains("show")) return;
+        box.value = ""; photoWrap.style.display = "none"; srcImg = null; sel = null; say("", ""); openPanel(false);
+        more.open = (curType() === "labour");
+      }).observe(ov, { attributes:true, attributeFilter:["class"] });
+    }
+    typeField.addEventListener("click", function(){ setTimeout(function(){ if(curType() === "labour") more.open = true; }, 0); });
+  })();
+
+  /* ══════════════════════════════════════════════════════════
+     DICTATION BOX — use the phone keyboard's own 🎤 (far more accurate
+     than the browser engine), then parse the TEXT locally and confirm.
+  ══════════════════════════════════════════════════════════ */
+  (function(){
+    var box = document.getElementById("dictBox"), btn = document.getElementById("dictParseBtn"),
+        clr = document.getElementById("dictClearBtn"), out = document.getElementById("voiceParsed");
+    if(!box || !btn || !out) return;
+    function close(){ out.style.display = "none"; out.innerHTML = ""; }
+    btn.onclick = function(){
+      var text = box.value.trim();
+      if(!text){ showToast("Dictate or type the details first"); return; }
+      if(!window._wbParseVoice){ showToast("Parser not ready — reload the page"); return; }
+      var parsed = window._wbParseVoice(text);
+      out.style.display = "block";
+      out.innerHTML = window._wbBuildReview(parsed, text);
+      var foot = document.createElement("div");
+      foot.style.cssText = "display:flex;gap:8px;margin-top:10px;flex-wrap:wrap;";
+      var ok = document.createElement("button");
+      ok.className = "btn-primary"; ok.textContent = "✓ Confirm and fill form";
+      ok.style.cssText = "font-size:0.82rem;padding:8px 16px;flex:1;";
+      ok.onclick = function(){
+        var edited = Object.assign({}, parsed);
+        out.querySelectorAll("[data-vfield]").forEach(function(i){ edited[i.dataset.vfield] = i.value.trim(); });
+        window._wbApplyParsed(edited);
+        close();
+        showToast("✓ Applied — check the form, then Save");
+      };
+      var no = document.createElement("button");
+      no.className = "btn-outline"; no.textContent = "✕ Cancel";
+      no.style.cssText = "font-size:0.82rem;padding:8px 12px;";
+      no.onclick = close;
+      foot.appendChild(ok); foot.appendChild(no); out.appendChild(foot);
+    };
+    if(clr) clr.onclick = function(){ box.value = ""; close(); };
   })();
 
   /* ══════════════════════════════════════════════════════════

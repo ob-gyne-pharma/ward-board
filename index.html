@@ -669,7 +669,7 @@
       <!-- Tab switcher -->
       <div style="display:flex;border-bottom:0.5px solid var(--line-soft);">
         <button id="tabQuickBtn" class="smart-admit-tab active" data-tab="quick">⚡ Quick</button>
-        <button id="tabVoiceBtn" class="smart-admit-tab" data-tab="voice">🎤 Voice</button>
+        <button id="tabVoiceBtn" class="smart-admit-tab" data-tab="voice">🎤 Dictate</button>
         <button id="tabPhotoBtn" class="smart-admit-tab" data-tab="photo">📷 Photo</button>
       </div>
 
@@ -704,9 +704,16 @@
           <span style="font-size:0.68rem;color:var(--accent);background:var(--accent-soft);padding:2px 7px;border-radius:999px;white-space:nowrap;">→ EN output</span>
           <span id="voiceStatus" style="font-size:0.78rem;color:var(--ink-mute);flex:1;min-width:0;"></span>
         </div>
-        <div style="font-size:0.74rem;color:var(--ink-soft);background:var(--accent-soft);border-radius:8px;padding:6px 10px;line-height:1.5;">
-          <strong>Best accuracy:</strong> tap the 🎤 beside each field (Name, Age, Diagnosis…) and say one short phrase. Names use the first language box, everything else uses the second. The voice button below is for one language at a time.
+        <div style="display:flex;flex-direction:column;gap:6px;">
+          <div class="qa-label">Best accuracy — dictate with your keyboard’s 🎤</div>
+          <textarea id="dictBox" rows="3" dir="auto" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="Tap here, press the 🎤 on your phone keyboard, then speak.&#10;e.g. Mrs Sara 32 years G3P2 38 weeks pre-eclampsia urgent" style="width:100%;padding:9px 12px;border:0.5px solid var(--line);border-radius:10px;background:var(--paper);color:var(--ink);font-size:15px;font-family:inherit;"></textarea>
+          <div style="display:flex;gap:8px;">
+            <button id="dictParseBtn" type="button" class="btn-primary" style="font-size:0.82rem;padding:8px 14px;flex:1;">✨ Fill form from this text</button>
+            <button id="dictClearBtn" type="button" class="btn-outline" style="font-size:0.82rem;padding:8px 12px;">Clear</button>
+          </div>
         </div>
+        <div style="font-size:0.74rem;color:var(--ink-soft);background:var(--accent-soft);border-radius:8px;padding:6px 10px;line-height:1.5;">
+          <strong>Note:</strong> the in-app 🎤 buttons use your browser’s speech engine, which is less accurate than your keyboard’s mic. Prefer the dictation box above.</div>
         <div id="voiceTranscript" style="display:none;background:var(--accent-soft);border:0.5px solid var(--accent);border-radius:10px;padding:8px 12px;font-size:0.82rem;color:var(--ink);min-height:36px;line-height:1.5;">
           <span id="voiceTranscriptText"></span>
           <span id="voiceInterim" style="color:var(--ink-mute);font-style:italic;"></span>

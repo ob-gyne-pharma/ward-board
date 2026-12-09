@@ -1433,3 +1433,26 @@
   .qa-chip.acu-review.on { background:var(--amber); border-color:var(--amber); }
   .qa-chip.acu-urgent.on { background:var(--red); border-color:var(--red); }
   .qa-select { font-size:0.8rem; padding:7px 10px; border-radius:999px; border:0.5px solid var(--line); background:var(--paper); color:var(--ink); }
+
+  /* ── Simple admit: summary button + accordions ──────────── */
+  .sum-main { display:flex; align-items:center; gap:12px; width:100%; text-align:left; padding:12px 14px;
+    border:1px dashed var(--accent); border-radius:14px; background:var(--accent-soft); color:var(--ink); cursor:pointer; }
+  .sum-main .sum-ic { font-size:1.5rem; }
+  .sum-main strong { font-size:0.95rem; }
+  .sum-main small { display:block; font-size:0.72rem; color:var(--ink-soft); margin-top:2px; }
+  .sum-panel { margin-top:8px; flex-direction:column; gap:8px; padding:10px; border:0.5px solid var(--line); border-radius:12px; background:var(--paper); }
+  .sum-row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  .sum-btn { padding:8px 14px; border-radius:999px; border:0.5px solid var(--accent); background:var(--paper); color:var(--accent); font-weight:600; font-size:0.84rem; cursor:pointer; }
+  .sum-btn.rec { background:var(--red-soft); border-color:var(--red); color:var(--red); animation:mic-pulse 1.2s ease-in-out infinite; }
+  .sum-hint { font-size:0.74rem; color:var(--ink-soft); line-height:1.5; }
+  #sumBox { width:100%; padding:9px 12px; border:0.5px solid var(--line); border-radius:10px; background:var(--paper); color:var(--ink); font-size:15px; font-family:inherit; }
+  .sum-canvas-wrap { background:#000; border-radius:10px; text-align:center; }
+  #sumCanvas { max-width:100%; touch-action:none; cursor:crosshair; }
+  .more-details { border:0.5px solid var(--line); border-radius:12px; background:var(--paper); }
+  .more-details > summary { padding:11px 14px; cursor:pointer; font-weight:600; font-size:0.88rem; list-style:none; }
+  .more-details > summary::-webkit-details-marker { display:none; }
+  .more-details > summary span { font-weight:400; font-size:0.74rem; color:var(--ink-mute); margin-left:6px; }
+  .more-details[open] > summary { border-bottom:0.5px solid var(--line-soft); }
+  .more-body { display:flex; flex-direction:column; gap:14px; padding:14px; }
+  .tools-details { margin:0 12px 8px; }
+  .tools-details > #voiceAdmitBar { border-top:none; }
