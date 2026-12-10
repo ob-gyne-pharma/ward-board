@@ -3953,7 +3953,7 @@
     var data = JSON.stringify({
       exportedAt: nowISO(),
       exportedBy: getStaffName()||"Lead",
-      appVersion: "v3.5",
+      appVersion: "v3.13.0",
       state: state
     }, null, 2);
     var blob = new Blob([data], {type:"application/json"});
@@ -3993,7 +3993,7 @@
       blob = new Blob([JSON.stringify({
         exportedAt: nowISO(),
         exportedBy: getStaffName()||"Lead",
-        appVersion: "v3.5",
+        appVersion: "v3.13.0",
         entries: rows
       }, null, 2)], {type:"application/json"});
     } else {
@@ -4822,9 +4822,15 @@
   ══════════════════════════════════════════════════════════ */
   var LOS_KEY = "wb_los_thresholds";
 
+  // Thresholds live in the shared board state (state.settings.los) so every device
+  // uses the same numbers. Falls back to this device's old local copy, then defaults.
   function getLosThresholds(){
-    try { return JSON.parse(localStorage.getItem(LOS_KEY)) || { antenatal:5, postnatal:3, gynae:5, labour:1 }; }
-    catch(e){ return { antenatal:5, postnatal:3, gynae:5, labour:1 }; }
+    var def = { antenatal:5, postnatal:3, gynae:5, labour:1 };
+    var shared = state && state.settings && state.settings.los;
+    if(shared && typeof shared === "object") return Object.assign({}, def, shared);
+    try { var local = JSON.parse(localStorage.getItem(LOS_KEY)); if(local && typeof local === "object") return Object.assign({}, def, local); }
+    catch(e){}
+    return def;
   }
 
   function loadLosThresholds(){
@@ -4854,7 +4860,10 @@
                 gynae:      parseInt(document.getElementById("los_gynae").value)||5,
                 labour:     1 };
       localStorage.setItem(LOS_KEY, JSON.stringify(t));
-      if(msg){ msg.style.display="block"; msg.textContent="✓ Thresholds saved"; msg.style.color="var(--accent)"; setTimeout(function(){ msg.style.display="none"; },2000); }
+      if(!state.settings || typeof state.settings !== "object") state.settings = {};
+      state.settings.los = t;                       // shared with every device via Firebase
+      saveState();
+      if(msg){ msg.style.display="block"; msg.textContent="✓ Thresholds saved for all devices"; msg.style.color="var(--accent)"; setTimeout(function(){ msg.style.display="none"; },2000); }
       render(); // re-render cards with new thresholds
       showToast("✓ LOS thresholds saved");
     };

@@ -1,0 +1,31 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+
+    "wardBoardState": {
+      "v3": {
+        ".read":  "auth != null && root.child('staff').child(auth.uid).child('status').val() === 'approved'",
+        ".write": "auth != null && root.child('staff').child(auth.uid).child('status').val() === 'approved'"
+      }
+    },
+
+    "staff": {
+      ".read": "auth != null && root.child('staff').child(auth.uid).child('status').val() === 'approved' && (root.child('staff').child(auth.uid).child('role').val() === 'lead' || root.child('staff').child(auth.uid).child('role').val() === 'unit_head')",
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": "auth != null && ((root.child('staff').child(auth.uid).child('status').val() === 'approved' && (root.child('staff').child(auth.uid).child('role').val() === 'lead' || root.child('staff').child(auth.uid).child('role').val() === 'unit_head')) || (auth.uid === $uid && !data.exists() && newData.child('status').val() === 'pending' && newData.child('uid').val() === auth.uid && !newData.hasChild('role')) || (auth.uid === $uid && !newData.exists()))",
+        "nameChangeRequest": {
+          ".write": "auth != null && auth.uid === $uid"
+        }
+      }
+    },
+
+    "fcmTokens": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": "auth != null && auth.uid === $uid"
+      }
+    }
+  }
+}

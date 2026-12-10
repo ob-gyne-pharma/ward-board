@@ -9,7 +9,7 @@
 */
 import { initializeApp }
   from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
-import { getDatabase, ref, set, get, update, onValue, goOnline }
+import { getDatabase, ref, set, get, update, onValue, goOnline, runTransaction }
   from "https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js";
 import {
   getAuth, onAuthStateChanged,
@@ -111,6 +111,79 @@ try {
     });
   }
 
+/* DIFF-HELPERS-BEGIN */
+/* Pure helpers: work out exactly what THIS device changed since it last saw the
+   cloud, so a save only touches those beds and never overwrites other people's work. */
+function wbClone(o){ return o === undefined ? undefined : JSON.parse(JSON.stringify(o)); }
+function wbEq(a, b){ return JSON.stringify(a) === JSON.stringify(b); }
+
+// Remove what Firebase never stores (null / undefined / empty objects / empty arrays)
+// so local state and cloud snapshots compare equal.
+function wbNorm(v){
+  if(v === null || v === undefined) return undefined;
+  if(Array.isArray(v)){
+    var a = v.map(function(x){ var n = wbNorm(x); return n === undefined ? null : n; });
+    return a.length ? a : undefined;
+  }
+  if(typeof v === "object"){
+    var o = {}, any = false;
+    Object.keys(v).forEach(function(k){ var n = wbNorm(v[k]); if(n !== undefined){ o[k] = n; any = true; } });
+    return any ? o : undefined;
+  }
+  return v;
+}
+
+// prev = what we last saw in the cloud, next = current local state (both normalised).
+// Returns { "path/relative/to/board": value-or-null } containing only our changes.
+// hodLog is handled separately (merged, never overwritten).
+function wbBuildUpdates(prev, next){
+  prev = prev || {}; next = next || {};
+  var out = {}, keys = {};
+  Object.keys(prev).concat(Object.keys(next)).forEach(function(k){ keys[k] = 1; });
+  Object.keys(keys).forEach(function(k){
+    if(k === "wards" || k === "hodLog") return;
+    if(!wbEq(prev[k], next[k])) out[k] = (next[k] === undefined ? null : next[k]);
+  });
+  var pw = prev.wards || {}, nw = next.wards || {}, ids = {};
+  Object.keys(pw).concat(Object.keys(nw)).forEach(function(k){ ids[k] = 1; });
+  Object.keys(ids).forEach(function(wid){
+    var p = pw[wid], n = nw[wid];
+    if(n === undefined){ out["wards/" + wid] = null; return; }   // ward removed here
+    if(p === undefined){ out["wards/" + wid] = n; return; }      // ward created here
+    var fk = {};
+    Object.keys(p).concat(Object.keys(n)).forEach(function(k){ fk[k] = 1; });
+    Object.keys(fk).forEach(function(k){
+      if(k === "rooms") return;
+      if(!wbEq(p[k], n[k])) out["wards/" + wid + "/" + k] = (n[k] === undefined ? null : n[k]);
+    });
+    var pr = p.rooms || {}, nr = n.rooms || {}, bk = {};
+    Object.keys(pr).concat(Object.keys(nr)).forEach(function(k){ bk[k] = 1; });
+    Object.keys(bk).forEach(function(b){
+      if(!wbEq(pr[b], nr[b])) out["wards/" + wid + "/rooms/" + b] = (nr[b] === undefined ? null : nr[b]);
+    });
+  });
+  return out;
+}
+
+// Audit log: union of cloud + local entries (nothing from a colleague is ever lost),
+// de-duplicated, oldest→newest, 30-day window, max 500 entries.
+function wbMergeLogs(remote, local){
+  var all = (Array.isArray(remote) ? remote : Object.values(remote || {})).concat(Array.isArray(local) ? local : []);
+  var seen = {}, out = [];
+  all.forEach(function(e){
+    if(!e || !e.time) return;
+    var key = [e.time, e.by, e.type, e.detail].join("|");
+    if(seen[key]) return;
+    seen[key] = 1; out.push(e);
+  });
+  out.sort(function(a, b){ return a.time < b.time ? -1 : a.time > b.time ? 1 : 0; });
+  var cutoff = Date.now() - 30 * 86400000;
+  out = out.filter(function(e){ return new Date(e.time).getTime() > cutoff; });
+  if(out.length > 500) out = out.slice(out.length - 500);
+  return out;
+}
+/* DIFF-HELPERS-END */
+
   /* ── Database path resolver ──────────────────────────────────
      Current:  wardBoardState/v3  (single-org legacy path)
      Future:   hospitals/{hospitalId}/depts/{deptId}/boardState
@@ -133,45 +206,45 @@ try {
     console.log("[Firebase] Board path:", boardPath);
     const boardRef = ref(db, boardPath);
 
-    // Track the last known remote version of non-room metadata so we don't
-    // stomp it on every local save (concurrent-write safety).
-    // Per-ward room data is written at ward-level granularity using update()
-    // so two users editing different wards never overwrite each other.
+    // lastSynced = the last full snapshot we saw from the cloud (normalised).
+    // Until the first snapshot arrives we compare against what was in this device's
+    // storage when we started, so an early/offline save only sends the user's own edits.
+    var lastSynced = null, baseline = {};
+    try { baseline = wbNorm(JSON.parse(localStorage.getItem("ward_board_v3") || "null")) || {}; } catch(e){ baseline = {}; }
+
+    function onSaveOk(){
+      if(statusEl){ statusEl.textContent = "⚡ Live"; statusEl.style.color = "#a2f2c8"; }
+      if(window.setCloudDot) window.setCloudDot("live");
+      if(window.hideSaveFailBanner) window.hideSaveFailBanner();
+    }
+    function onSaveErr(err){
+      console.error("[Firebase] Save error:", err);
+      if(statusEl){ statusEl.textContent = "❌ Save error"; statusEl.style.color = "#ffb3b3"; }
+      if(window.setCloudDot) window.setCloudDot("error");
+      if(window.showSaveFailBanner) window.showSaveFailBanner();
+    }
+
     window.firebaseSync = {
       save: function(stateData){
         if(!auth.currentUser) return;
-        const clean = JSON.parse(JSON.stringify(stateData));
-
-        // Build a flat update map: top-level scalars + per-ward subtrees.
-        // This means a save of Ward A never touches Ward B's rooms, and
-        // metadata fields (appTitle, wardOrder, consultants, hodLog, etc.)
-        // are updated individually rather than overwriting the whole tree.
-        const updateMap = {};
-        if(clean.appTitle    !== undefined) updateMap["appTitle"]    = clean.appTitle;
-        if(clean.wardOrder   !== undefined) updateMap["wardOrder"]   = clean.wardOrder;
-        if(clean.consultants !== undefined) updateMap["consultants"] = clean.consultants;
-        if(clean.onCallStaff !== undefined) updateMap["onCallStaff"] = clean.onCallStaff;
-        if(clean.wardNotes   !== undefined) updateMap["wardNotes"]   = clean.wardNotes;
-        if(clean.hodLog      !== undefined) updateMap["hodLog"]      = clean.hodLog;
-        if(clean.wards) {
-          Object.keys(clean.wards).forEach(function(wardId){
-            updateMap["wards/" + wardId] = clean.wards[wardId];
-          });
+        var next = wbNorm(wbClone(stateData)) || {};
+        var prev = lastSynced !== null ? lastSynced : baseline;
+        var updates = wbBuildUpdates(prev, next);       // only the beds/fields WE changed
+        var logChanged = !wbEq(prev.hodLog, next.hodLog);
+        var jobs = [];
+        if(Object.keys(updates).length) jobs.push(update(boardRef, updates));
+        if(logChanged){
+          jobs.push(runTransaction(ref(db, boardPath + "/hodLog"), function(cur){
+            return wbMergeLogs(cur, next.hodLog);
+          }));
         }
-
-        update(boardRef, updateMap).then(function(){
-          if(statusEl){ statusEl.textContent = "⚡ Live"; statusEl.style.color = "#a2f2c8"; }
-          if(window.setCloudDot) window.setCloudDot("live");
-          if(window.hideSaveFailBanner) window.hideSaveFailBanner();
-        }).catch(function(err){
-          console.error("[Firebase] Save error:", err);
-          if(statusEl){ statusEl.textContent = "❌ Save error"; statusEl.style.color = "#ffb3b3"; }
-          if(window.setCloudDot) window.setCloudDot("error");
-          if(window.showSaveFailBanner) window.showSaveFailBanner();
-        });
+        if(!jobs.length) return;                         // nothing changed on this device
+        Promise.all(jobs).then(onSaveOk).catch(onSaveErr);
       }
     };
+
     onValue(boardRef, function(snapshot){
+      lastSynced = wbNorm(snapshot.val()) || {};
       if(statusEl){ statusEl.textContent = "⚡ Live"; statusEl.style.color = "#a2f2c8"; }
       if(window.setCloudDot) window.setCloudDot("live");
       if(window.setOfflineBanner) window.setOfflineBanner(false);
@@ -274,7 +347,7 @@ try {
         return set(ref(db,"staff/"+uid+"/nameChangeRequest/status"),"approved");
       });
     },
-    watchPendingStaff: function(cb){ onValue(ref(db,"staff"),function(snap){ var all=snap.val()||{}; cb(Object.values(all).filter(function(s){ return s.status==="pending"; }).length); }); }
+    watchPendingStaff: function(cb){ onValue(ref(db,"staff"),function(snap){ var all=snap.val()||{}; cb(Object.values(all).filter(function(s){ return s.status==="pending"; }).length); }, function(){ /* not allowed to list staff — only Lead/Unit head can */ }); }
   };
 
   /* ── FCM ─────────────────────────────────────────────────── */
