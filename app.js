@@ -69,6 +69,7 @@
         var p = w.rooms[bKey];
         if(p){
           if(!Array.isArray(p.history)) p.history = [];
+          trimHistory(p, s);
           if(!p.checklist || typeof p.checklist !== "object") p.checklist = {};
         }
       });
@@ -330,6 +331,7 @@
     renderAuditWardFilter();
     renderStaffPerformance();
     loadLosThresholds();
+    loadPrivacySettings();
     ov.classList.add("show");
   }
 
@@ -2836,6 +2838,7 @@
           showConfirm(
             "🔀 Transfer to Postnatal",
             "Transfer "+escapeHtml(patient ? patient.name : "patient")+" to "+postnatalWard.name+" Bed "+targetBed+" as postnatal?",
+            "Transfer", "btn-primary",
             function(){
               // Save the modal first to capture latest labour data
               var saveBtn = document.getElementById("savePatientModal");
@@ -2877,7 +2880,7 @@
                 // Clear labour room bed
                 delete labWard.rooms[bedKey(_currentRoom, _currentBed)];
 
-                hodLog("transfer", "Labour→Postnatal: "+(src.name||"patient")+" → "+postnatalWard.name+" Bed "+targetBed+" ("+modeOfDel+")", "Labour Room");
+                hodLog("transfer", "Labour → Postnatal — ID "+pidOf(src)+" → "+postnatalWard.name+" bed "+targetBed, "Labour Room");
                 saveState();
                 document.getElementById("patientOverlay").classList.remove("show");
                 showToast("✓ "+escapeHtml(src.name||"Patient")+" transferred to "+postnatalWard.name+" Bed "+targetBed);
@@ -3011,13 +3014,14 @@
         addedBy: existing ? existing.addedBy : staffName,
         lastUpdated: nowISO(),
         lastUpdatedBy: staffName,
+        pid: existing && existing.pid ? existing.pid : genPid(),
         history: existing && existing.history ? existing.history : []
       };
+      clipPatientText(w.rooms[key]);
 
       var isNew = !existing;
       hodLog(isNew ? "admit" : "edit",
-        (isNew ? "Admitted: " : "Updated: ") + (w.rooms[key].name || key) +
-        (w.rooms[key].diagnosis ? " — " + w.rooms[key].diagnosis : ""),
+        (isNew ? "Admitted" : "Updated") + " — bed " + key + " · ID " + pidOf(w.rooms[key]),
         currentWard().name
       );
       var _pr = currentBedForModal.room, _pb = currentBedForModal.bed;
@@ -3097,9 +3101,9 @@
       var entry = {
         time: nowISO(),
         acuity: progressAcuity,
-        situation: ps ? ps.value.trim() : "",
-        plan: pp ? pp.value.trim() : "",
-        labs: pLabs ? pLabs.value.trim() : "",
+        situation: clipText(ps ? ps.value.trim() : "", 600),
+        plan: clipText(pp ? pp.value.trim() : "", 600),
+        labs: clipText(pLabs ? pLabs.value.trim() : "", 400),
         vitals: getVitals(),
         nextReview: buildReviewISO((document.getElementById("p_nextReview")||{}).value||"", (document.getElementById("p_nextReviewDay")||{}).value||"today"),
         updatedBy: staffName
@@ -3109,11 +3113,10 @@
       patient.lastUpdatedBy = staffName;
       if(!patient.history) patient.history = [];
       patient.history.push(entry);
+      trimHistory(patient);
       hodLog("progress",
-        (patient.name || currentBedForProgress.room + currentBedForProgress.bed) +
-        " — " + progressAcuity +
-        (entry.situation ? " | " + entry.situation.slice(0,80) : "") +
-        (entry.plan ? " | Plan: " + entry.plan.slice(0,60) : ""),
+        "Progress note — bed " + currentBedForProgress.room + currentBedForProgress.bed +
+        " · ID " + pidOf(patient) + " · " + progressAcuity,
         currentWard().name
       );
       saveState();
@@ -3335,8 +3338,12 @@
   setInterval(tickClock, 1000*30);
 
   // Global callback invoked directly by the Firebase module whenever cloud data arrives
+  var _remoteSig = null, _persistTimer = null, _renderTimer = null;
   window.handleRemoteState = function(remoteState){
     if(remoteState && (remoteState.wards || remoteState.wardOrder)){
+      var sig = JSON.stringify(remoteState);
+      if(sig === _remoteSig) return;            // same snapshot again — nothing to do
+      _remoteSig = sig;
       isRemoteUpdate = true;
       var previousWardName = (state.wards && state.wards[activeWardId]) ? state.wards[activeWardId].name : null;
       state = normalizeState(remoteState);
@@ -3350,7 +3357,8 @@
         });
       }
 
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      clearTimeout(_persistTimer);
+      _persistTimer = setTimeout(function(){ try{ localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); }catch(e){} }, 800);
       var tEl = document.getElementById("appTitle");
       if(tEl && state.appTitle) tEl.textContent = state.appTitle;
 
@@ -3358,7 +3366,8 @@
       // Instead, set a flag so the modal's close handler triggers a render automatically.
       var anyModalOpen = document.querySelector(".overlay.show");
       if(!anyModalOpen) {
-        render();
+        clearTimeout(_renderTimer);              // several quick updates → one redraw
+        _renderTimer = setTimeout(function(){ isRemoteUpdate = true; try{ render(); } finally { isRemoteUpdate = false; } }, 60);
       } else {
         window._pendingRemoteRender = true;
       }
@@ -3518,7 +3527,7 @@
     if(!patient) return;
 
     // Log the transfer
-    hodLog("transfer", "Transferred: "+(patient.name||key)+" from "+fromW.name+" "+_pendingTransfer.room+_pendingTransfer.bed+" → "+toW.name+" "+toBed, fromW.name);
+    hodLog("transfer", "Transferred — ID "+pidOf(patient)+" from "+fromW.name+" "+_pendingTransfer.room+_pendingTransfer.bed+" → "+toW.name+" "+toBed, fromW.name);
 
     // Move patient
     toW.rooms[toBed] = Object.assign({}, patient, {
@@ -3616,7 +3625,7 @@
     if(!_pendingDischarge) return;
     var room = _pendingDischarge.room, bed = _pendingDischarge.bed;
     var dischargedName = (currentWard().rooms[bedKey(room,bed)]||{}).name || (room+bed);
-    hodLog("discharge","Discharged: "+dischargedName+" from "+room+bed, currentWard().name);
+    hodLog("discharge","Discharged — bed "+room+bed+" · ID "+pidOf(currentWard().rooms[bedKey(room,bed)]), currentWard().name);
     delete currentWard().rooms[bedKey(room,bed)];
     saveState();
     document.getElementById("dischargeSummaryOverlay").classList.remove("show");
@@ -3953,7 +3962,7 @@
     var data = JSON.stringify({
       exportedAt: nowISO(),
       exportedBy: getStaffName()||"Lead",
-      appVersion: "v3.13.0",
+      appVersion: "v3.14.0",
       state: state
     }, null, 2);
     var blob = new Blob([data], {type:"application/json"});
@@ -3993,7 +4002,7 @@
       blob = new Blob([JSON.stringify({
         exportedAt: nowISO(),
         exportedBy: getStaffName()||"Lead",
-        appVersion: "v3.13.0",
+        appVersion: "v3.14.0",
         entries: rows
       }, null, 2)], {type:"application/json"});
     } else {
@@ -4682,7 +4691,7 @@
           newUrgentKeys[key] = p.name || bKey;
           if(!_prevUrgentKeys[key]){
             new Notification("⚠️ Urgent patient — " + w.name, {
-              body: (p.name||bKey) + " marked URGENT" + (p.diagnosis?" ("+p.diagnosis+")":""),
+              body: "Bed " + bKey + " marked URGENT — open Ward Board for details",
               tag: key
             });
           }
@@ -4820,6 +4829,99 @@
      FEATURE 9 — LENGTH OF STAY ALERT
      Configurable per patient type — flag on bed card if exceeded
   ══════════════════════════════════════════════════════════ */
+  /* ══════════════════════════════════════════════════════════
+     PRIVACY & DATA-SIZE CONTROLS
+     - settings are shared by every device (state.settings.privacy)
+     - bounded notes / text, anonymous patient id for the audit log
+     - local copy of patient data wiped on sign-out; idle auto sign-out
+  ══════════════════════════════════════════════════════════ */
+  function getPrivacy(src){
+    var st = src || state, p = (st && st.settings && st.settings.privacy) || {};
+    function num(v, d, lo, hi){ v = parseInt(v, 10); return isNaN(v) ? d : Math.max(lo, Math.min(hi, v)); }
+    return { idleMinutes: num(p.idleMinutes, 30, 0, 480), maxNotes: num(p.maxNotes, 14, 5, 60) };
+  }
+  function clipText(s, n){ s = String(s == null ? "" : s); return s.length > n ? s.slice(0, n) : s; }
+  function trimHistory(p, src){
+    if(!p || !Array.isArray(p.history)) return;
+    var max = getPrivacy(src).maxNotes;
+    if(p.history.length > max) p.history = p.history.slice(p.history.length - max);
+  }
+  function clipPatientText(p){
+    var limits = { diagnosis:300, situation:600, plan:600, general:600, labs:400, medication:400, procedure:300, birthPlan:400 }, clipped = false;
+    Object.keys(limits).forEach(function(k){
+      if(typeof p[k] === "string" && p[k].length > limits[k]){ p[k] = p[k].slice(0, limits[k]); clipped = true; }
+    });
+    if(clipped) showToast("Long text was shortened to fit (max 600 characters per box)");
+    return clipped;
+  }
+  function genPid(){ return Math.random().toString(36).slice(2, 6); }
+  function pidOf(p){ if(!p) return "----"; if(!p.pid) p.pid = genPid(); return p.pid; }
+
+  // Remove patient data from this device (called whenever nobody is signed in)
+  window.wbWipeLocalData = function(){
+    clearTimeout(_persistTimer); clearTimeout(_renderTimer); _remoteSig = null;
+    try { ["wb_my_role", "wb_hospital_id", "wb_dept_id"].concat([STORAGE_KEY]).forEach(function(k){ localStorage.removeItem(k); }); } catch(e){}
+    try { state = normalizeState({}); } catch(e){ state = { wards:{}, wardOrder:[], hodLog:[] }; }
+    ["grid", "statPills", "hodDashboard", "hodWardBreakdown", "auditTimeline", "perfTable", "voiceParsed"].forEach(function(id){
+      var el = document.getElementById(id); if(el) el.innerHTML = "";
+    });
+    document.querySelectorAll(".overlay.show").forEach(function(o){ o.classList.remove("show"); });
+    document.querySelectorAll("#patientOverlay input, #patientOverlay textarea, #progressOverlay input, #progressOverlay textarea, #dictBox").forEach(function(el){
+      if(el.type !== "checkbox" && el.type !== "radio") el.value = "";
+    });
+  };
+
+  function loadPrivacySettings(){
+    var p = getPrivacy(), a = document.getElementById("priv_idle"), b = document.getElementById("priv_maxNotes");
+    if(a) a.value = p.idleMinutes;
+    if(b) b.value = p.maxNotes;
+  }
+  (function(){
+    var btn = document.getElementById("priv_saveBtn"), msg = document.getElementById("priv_msg");
+    if(!btn) return;
+    btn.onclick = function(){
+      var idle = parseInt((document.getElementById("priv_idle") || {}).value, 10);
+      var maxN = parseInt((document.getElementById("priv_maxNotes") || {}).value, 10);
+      idle = isNaN(idle) ? 30 : Math.max(0, Math.min(480, idle));
+      maxN = isNaN(maxN) ? 14 : Math.max(5, Math.min(60, maxN));
+      var cur = getPrivacy();
+      function apply(){
+        if(!state.settings || typeof state.settings !== "object") state.settings = {};
+        state.settings.privacy = { idleMinutes: idle, maxNotes: maxN };
+        state.wardOrder.forEach(function(id){
+          var w = state.wards[id]; if(!w || !w.rooms) return;
+          Object.keys(w.rooms).forEach(function(k){ trimHistory(w.rooms[k], state); });
+        });
+        saveState(); render(); loadPrivacySettings();
+        if(msg){ msg.style.display = "block"; msg.style.color = "var(--accent)"; msg.textContent = "✓ Saved for all devices"; setTimeout(function(){ msg.style.display = "none"; }, 2500); }
+        showToast("✓ Privacy settings saved");
+      }
+      if(maxN < cur.maxNotes){
+        showConfirm("Keep fewer notes?", "Notes older than the latest " + maxN + " per patient will be deleted permanently.", "Reduce", "btn-danger-outline", apply);
+      } else apply();
+    };
+  })();
+
+  // Idle auto sign-out (also checked when the app returns to the foreground)
+  (function(){
+    var last = Date.now();
+    function touch(){ last = Date.now(); }
+    ["pointerdown", "keydown", "touchstart", "wheel", "scroll"].forEach(function(ev){ window.addEventListener(ev, touch, { passive:true, capture:true }); });
+    function signedIn(){ try { return !!(window.firebaseAuth && window.firebaseAuth.currentUser && window.firebaseAuth.currentUser()); } catch(e){ return false; } }
+    function check(){
+      var mins = getPrivacy().idleMinutes;
+      if(!mins || !signedIn()) return;
+      if(Date.now() - last > mins * 60000){
+        last = Date.now();
+        showToast("🔒 Signed out after " + mins + " minutes of inactivity");
+        window.firebaseAuth.signOut();
+      }
+    }
+    setInterval(check, 20000);
+    document.addEventListener("visibilitychange", function(){ if(!document.hidden) check(); });
+  })();
+  /* ══ END PRIVACY ══ */
+
   var LOS_KEY = "wb_los_thresholds";
 
   // Thresholds live in the shared board state (state.settings.los) so every device
@@ -6940,7 +7042,7 @@
           if(state.wards[wardId] && state.wards[wardId].rooms[bedKey]){
             var acuityMap = { "In Theatre":"urgent", "Prep":"review", "Recovery":"review", "Scheduled":"stable", "Done":"stable" };
             state.wards[wardId].rooms[bedKey].acuity = acuityMap[status] || "stable";
-            hodLog("progress", "Theatre status: " + (state.wards[wardId].rooms[bedKey].name||bedKey) + " → " + status, state.wards[wardId].name);
+            hodLog("progress", "Theatre status — bed " + bedKey + " · ID " + pidOf(state.wards[wardId].rooms[bedKey]) + " → " + status, state.wards[wardId].name);
           }
           saveState();
           render();

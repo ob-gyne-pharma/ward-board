@@ -55,6 +55,7 @@ try {
     if(user){
       checkApprovalStatus(user);
     } else {
+      if(window.wbWipeLocalData) window.wbWipeLocalData();   // nobody signed in → no patient data on this device
       if(window.showLoginModal) window.showLoginModal();
       if(statusEl) statusEl.textContent = "🔒 Not signed in";
       if(window.setCloudDot) window.setCloudDot("error");

@@ -225,7 +225,7 @@
 <div id="grid"></div>
 
 <footer>
-  <div style="margin-bottom:4px;">🩺 Ward Board &nbsp;·&nbsp; <span id="appVersion">v3.13.0</span> &nbsp;·&nbsp; <button onclick="document.getElementById('shortcutsOverlay').classList.add('show')" style="background:none;border:none;color:var(--ink-mute);font-size:0.72rem;cursor:pointer;padding:0;font-family:inherit;">⌨️ Keyboard shortcuts</button></div>
+  <div style="margin-bottom:4px;">🩺 Ward Board &nbsp;·&nbsp; <span id="appVersion">v3.14.0</span> &nbsp;·&nbsp; <button onclick="document.getElementById('shortcutsOverlay').classList.add('show')" style="background:none;border:none;color:var(--ink-mute);font-size:0.72rem;cursor:pointer;padding:0;font-family:inherit;">⌨️ Keyboard shortcuts</button></div>
   <div>For clinical workflow support during duty — not a substitute for the EHR</div>
 </footer>
 
@@ -1332,6 +1332,24 @@
         </div>
         <button class="btn-primary" id="los_saveBtn" style="margin-top:8px;width:100%;">Save thresholds</button>
         <div id="los_msg" style="font-size:0.8rem;margin-top:6px;display:none;"></div>
+      </div>
+
+      <!-- ══ PRIVACY & DATA SIZE ══ -->
+      <div class="hod-section">
+        <div class="hod-section-title">🔐 Privacy &amp; data size</div>
+        <p style="font-size:0.82rem;color:var(--ink-soft);margin:0 0 10px;">Applies to every device. Patient data is also removed from a phone whenever its user signs out.</p>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;">
+          <div class="form-field" style="flex:1;min-width:150px;">
+            <label>Auto sign-out after (minutes, 0 = off)</label>
+            <input type="number" id="priv_idle" min="0" max="480" placeholder="30" style="width:100%;">
+          </div>
+          <div class="form-field" style="flex:1;min-width:150px;">
+            <label>Progress notes kept per patient</label>
+            <input type="number" id="priv_maxNotes" min="5" max="60" placeholder="14" style="width:100%;">
+          </div>
+        </div>
+        <button class="btn-primary" id="priv_saveBtn" style="margin-top:8px;width:100%;">Save privacy settings</button>
+        <div id="priv_msg" style="font-size:0.8rem;margin-top:6px;display:none;"></div>
       </div>
 
       <!-- ══ AUDIT TRAIL VIEWER ══ -->

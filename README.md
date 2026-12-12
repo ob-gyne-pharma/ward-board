@@ -55,6 +55,21 @@ no longer overwrite another ward or bed. The audit log (`hodLog`) is merged, nev
 overwritten. Two people editing the *same patient at the same moment* is still
 last-write-wins.
 
+## Privacy and data-size controls (Lead Panel → 🔐 Privacy & data size)
+
+- **Sign-out wipes the phone:** whenever nobody is signed in (manual sign-out, idle sign-out,
+  removed or deactivated user) the local copy of patient data is deleted from that device.
+- **Idle auto sign-out:** default 30 minutes (0 = off), set once for every device.
+- **Lock-screen alerts** show only the ward and bed ("Bed 1A marked URGENT") — never a name or diagnosis.
+- **Audit log** records the bed, action, staff member and a short anonymous patient ID — no names,
+  no clinical text. (Entries written by older versions keep their old text until they expire, or delete
+  the `hodLog` node in the Firebase console.)
+- **Bounded size:** at most 14 progress notes per patient (adjustable 5–60; older notes are deleted),
+  and long text boxes are capped (600 characters; diagnosis 300).
+- **Smoother screen:** quick bursts of updates are drawn once; identical updates are skipped.
+- No photos or audio are stored in the database. Photo reading runs on the phone; the in-app voice
+  button uses the browser's speech service (audio leaves the device) — keyboard dictation is the alternative.
+
 ## Known limitations
 
 - Push notifications only work while the app is open (no server sends FCM yet; VAPID key empty).
@@ -65,6 +80,6 @@ last-write-wins.
 
 ## Version
 
-v3.13.0 — per-bed saves, shared length-of-stay thresholds, authenticated-and-approved
+v3.14.0 — privacy & data-size controls, per-bed saves, shared length-of-stay thresholds, authenticated-and-approved
 security rules, simplified admit (⚡ Summary + More details), Quick/Dictate/Photo tools,
 Labour Room, HOD dashboard, audit viewer, staff activity log.
