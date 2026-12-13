@@ -225,12 +225,12 @@
 <div id="grid"></div>
 
 <footer>
-  <div style="margin-bottom:4px;">🩺 Ward Board &nbsp;·&nbsp; <span id="appVersion">v3.14.0</span> &nbsp;·&nbsp; <button onclick="document.getElementById('shortcutsOverlay').classList.add('show')" style="background:none;border:none;color:var(--ink-mute);font-size:0.72rem;cursor:pointer;padding:0;font-family:inherit;">⌨️ Keyboard shortcuts</button></div>
+  <div style="margin-bottom:4px;">🩺 Ward Board &nbsp;·&nbsp; <span id="appVersion">v3.15.0</span> &nbsp;·&nbsp; <button onclick="document.getElementById('shortcutsOverlay').classList.add('show')" style="background:none;border:none;color:var(--ink-mute);font-size:0.72rem;cursor:pointer;padding:0;font-family:inherit;">⌨️ Keyboard shortcuts</button></div>
   <div>For clinical workflow support during duty — not a substitute for the EHR</div>
 </footer>
 
 <!-- ===== Modal: Add/Edit Patient ===== -->
-<div class="overlay" id="patientOverlay">
+<div class="overlay fs-overlay" id="patientOverlay">
   <div class="modal">
     <div class="modal-swipe-bar"></div><div class="modal-head">
       <h2 id="modalTitle">Bed — New Patient</h2>
@@ -597,7 +597,7 @@
 
         <div class="form-field" style="margin-top:8px;">
           <button type="button" id="fl_transferPostnatal" class="btn-primary" style="width:100%;background:var(--purple);border-color:var(--purple);">
-            🔀 Delivery complete — Transfer to Postnatal Ward
+            🔀 Transfer to another ward…
           </button>
         </div>
       </div>
@@ -669,7 +669,6 @@
       <!-- Tab switcher -->
       <div style="display:flex;border-bottom:0.5px solid var(--line-soft);">
         <button id="tabQuickBtn" class="smart-admit-tab active" data-tab="quick">⚡ Quick</button>
-        <button id="tabVoiceBtn" class="smart-admit-tab" data-tab="voice">🎤 Dictate</button>
         <button id="tabPhotoBtn" class="smart-admit-tab" data-tab="photo">📷 Photo</button>
       </div>
 
@@ -681,44 +680,6 @@
         <div id="qaWeeksWrap"><div class="qa-label">Gestation</div>
           <select id="qaWeeks" class="qa-select"><option value="">— weeks —</option></select></div>
         <div><div class="qa-label">Acuity</div><div id="qaAcuity" class="qa-chips"></div></div>
-      </div>
-
-      <!-- VOICE TAB -->
-      <div id="smartTabVoice" style="padding:10px 18px;display:none;flex-direction:column;gap:8px;">
-        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-          <button id="voiceAdmitBtn" class="btn-outline" style="display:flex;align-items:center;gap:6px;font-size:0.85rem;padding:8px 14px;border-radius:999px;border-color:var(--accent);color:var(--accent);">
-            🎤 <span id="voiceBtnLabel">Voice admit</span>
-          </button>
-          <select id="voiceLang" style="font-size:0.8rem;padding:6px 10px;border-radius:999px;border:0.5px solid var(--line);background:var(--paper);color:var(--ink);">
-            <option value="ar-SA">🇸🇦 Arabic</option>
-            <option value="en-US">🇺🇸 English</option>
-            <option value="hi-IN">🇮🇳 Hindi</option>
-            <option value="ur-PK">🇵🇰 Urdu</option>
-          </select>
-          <select id="voiceMedLang" title="Language for age, diagnosis and notes" style="font-size:0.8rem;padding:6px 10px;border-radius:999px;border:0.5px solid var(--line);background:var(--paper);color:var(--ink);">
-            <option value="en-US">Medical terms: English</option>
-            <option value="ar-SA">Medical terms: Arabic</option>
-            <option value="hi-IN">Medical terms: Hindi</option>
-            <option value="ur-PK">Medical terms: Urdu</option>
-          </select>
-          <span style="font-size:0.68rem;color:var(--accent);background:var(--accent-soft);padding:2px 7px;border-radius:999px;white-space:nowrap;">→ EN output</span>
-          <span id="voiceStatus" style="font-size:0.78rem;color:var(--ink-mute);flex:1;min-width:0;"></span>
-        </div>
-        <div style="display:flex;flex-direction:column;gap:6px;">
-          <div class="qa-label">Best accuracy — dictate with your keyboard’s 🎤</div>
-          <textarea id="dictBox" rows="3" dir="auto" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="Tap here, press the 🎤 on your phone keyboard, then speak.&#10;e.g. Mrs Sara 32 years G3P2 38 weeks pre-eclampsia urgent" style="width:100%;padding:9px 12px;border:0.5px solid var(--line);border-radius:10px;background:var(--paper);color:var(--ink);font-size:15px;font-family:inherit;"></textarea>
-          <div style="display:flex;gap:8px;">
-            <button id="dictParseBtn" type="button" class="btn-primary" style="font-size:0.82rem;padding:8px 14px;flex:1;">✨ Fill form from this text</button>
-            <button id="dictClearBtn" type="button" class="btn-outline" style="font-size:0.82rem;padding:8px 12px;">Clear</button>
-          </div>
-        </div>
-        <div style="font-size:0.74rem;color:var(--ink-soft);background:var(--accent-soft);border-radius:8px;padding:6px 10px;line-height:1.5;">
-          <strong>Note:</strong> the in-app 🎤 buttons use your browser’s speech engine, which is less accurate than your keyboard’s mic. Prefer the dictation box above.</div>
-        <div id="voiceTranscript" style="display:none;background:var(--accent-soft);border:0.5px solid var(--accent);border-radius:10px;padding:8px 12px;font-size:0.82rem;color:var(--ink);min-height:36px;line-height:1.5;">
-          <span id="voiceTranscriptText"></span>
-          <span id="voiceInterim" style="color:var(--ink-mute);font-style:italic;"></span>
-        </div>
-        <div id="voiceParsed" style="display:none;font-size:0.78rem;color:var(--ink-soft);padding:0 2px;"></div>
       </div>
 
       <!-- PHOTO TAB -->
@@ -757,7 +718,6 @@
         <div id="photoReadRow" style="display:none;gap:8px;flex-wrap:wrap;">
           <button id="photoReadBtn" class="btn-primary" style="font-size:0.82rem;padding:7px 14px;border-radius:999px;">🔍 Read selected area</button>
           <button id="photoResetSel" class="btn-outline" style="font-size:0.8rem;padding:6px 12px;border-radius:999px;">Whole image</button>
-        </div>
         </div>
         <!-- Extracted text — tappable words -->
         <div id="photoTextArea" style="display:none;flex-direction:column;gap:6px;">
@@ -804,7 +764,7 @@
 </div>
 
 <!-- ===== Modal: Progress Update ===== -->
-<div class="overlay" id="progressOverlay">
+<div class="overlay fs-overlay" id="progressOverlay">
   <div class="modal">
     <div class="modal-swipe-bar"></div><div class="modal-head">
       <h2 id="progressModalTitle">Progress Update</h2>
@@ -1020,6 +980,7 @@
         <select id="transferBedSelect"></select>
       </div>
       <div id="transferError" style="display:none;color:var(--red);font-size:0.82rem;margin-top:4px;"></div>
+      <div id="transferHint" style="display:none;margin-top:8px;padding:8px 10px;border-radius:8px;background:var(--accent-soft);color:var(--ink);font-size:0.82rem;"></div>
     </div>
     <div class="modal-foot">
       <button class="btn-outline" id="cancelTransfer">Cancel</button>
@@ -1029,7 +990,7 @@
 </div>
 
 <!-- Discharge Summary Modal -->
-<div class="overlay" id="dischargeSummaryOverlay">
+<div class="overlay fs-overlay" id="dischargeSummaryOverlay">
   <div class="modal" style="max-width:580px;">
     <div class="modal-swipe-bar"></div><div class="modal-head">
       <h2>📄 Discharge Summary</h2>
@@ -1047,7 +1008,7 @@
 </div>
 
 <!-- Lead Stats Modal -->
-<div class="overlay" id="hodStatsOverlay">
+<div class="overlay fs-overlay" id="hodStatsOverlay">
   <div class="modal" style="max-width:600px;">
     <div class="modal-swipe-bar"></div><div class="modal-head">
       <h2>📊 Statistics Dashboard</h2>
@@ -1182,7 +1143,7 @@
 </div>
 
 <!-- Lead Panel Modal -->
-<div class="overlay" id="hodPanelOverlay">
+<div class="overlay fs-overlay" id="hodPanelOverlay">
   <div class="modal" style="max-width:520px;">
     <div class="modal-swipe-bar"></div><div class="modal-head">
       <h2>🔑 Lead Panel</h2>
@@ -1465,7 +1426,7 @@
 </div>
 
 <!-- ══ THEATRE LIST MODAL ══ -->
-<div class="overlay" id="theatreOverlay">
+<div class="overlay fs-overlay" id="theatreOverlay">
   <div class="modal" style="max-width:680px;">
     <div class="modal-swipe-bar"></div>
     <div class="modal-head">
@@ -1508,7 +1469,7 @@
 </div>
 
 <!-- ══ SIGNED HANDOVERS VIEWER MODAL ══ -->
-<div class="overlay" id="signedHandoversOverlay">
+<div class="overlay fs-overlay" id="signedHandoversOverlay">
   <div class="modal" style="max-width:600px;">
     <div class="modal-swipe-bar"></div>
     <div class="modal-head">

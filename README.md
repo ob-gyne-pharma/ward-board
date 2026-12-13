@@ -55,6 +55,14 @@ no longer overwrite another ward or bed. The audit log (`hodLog`) is merged, nev
 overwritten. Two people editing the *same patient at the same moment* is still
 last-write-wins.
 
+## Moving a patient between wards
+
+Tap **🔀 Transfer** on the patient's card (also under ⋯, and in the Labour form), pick the ward
+(free beds are shown) and the bed, then **Transfer**. A taken bed is never overwritten.
+Into the Labour Room she becomes a *Labour* patient (LMP / EDD / gestation carried over). Out of the
+Labour Room she becomes *Postnatal* if a mode of delivery is recorded, otherwise *Antenatal*.
+Every move is written to the audit log (ward, bed, anonymous ID — no name).
+
 ## Privacy and data-size controls (Lead Panel → 🔐 Privacy & data size)
 
 - **Sign-out wipes the phone:** whenever nobody is signed in (manual sign-out, idle sign-out,
@@ -67,8 +75,8 @@ last-write-wins.
 - **Bounded size:** at most 14 progress notes per patient (adjustable 5–60; older notes are deleted),
   and long text boxes are capped (600 characters; diagnosis 300).
 - **Smoother screen:** quick bursts of updates are drawn once; identical updates are skipped.
-- No photos or audio are stored in the database. Photo reading runs on the phone; the in-app voice
-  button uses the browser's speech service (audio leaves the device) — keyboard dictation is the alternative.
+- No photos or audio are stored in the database. Photo reading runs on the phone. The app has no
+  voice recording; if you want dictation, use the microphone on your phone's own keyboard.
 
 ## Known limitations
 
@@ -80,6 +88,6 @@ last-write-wins.
 
 ## Version
 
-v3.14.0 — privacy & data-size controls, per-bed saves, shared length-of-stay thresholds, authenticated-and-approved
+v3.15.0 — full-screen add/edit on phones, easier ward-to-ward transfer, voice removed, privacy & data-size controls, per-bed saves, shared length-of-stay thresholds, authenticated-and-approved
 security rules, simplified admit (⚡ Summary + More details), Quick/Dictate/Photo tools,
 Labour Room, HOD dashboard, audit viewer, staff activity log.

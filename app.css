@@ -1456,3 +1456,19 @@
   .more-body { display:flex; flex-direction:column; gap:14px; padding:14px; }
   .tools-details { margin:0 12px 8px; }
   .tools-details > #voiceAdmitBar { border-top:none; }
+
+  /* ── Phones: add/edit windows use the whole screen ─────────── */
+  @media (max-width: 640px) {
+    .fs-overlay { padding: 0; align-items: stretch; overflow: hidden; }
+    .fs-overlay > .modal {
+      width: 100%; max-width: none !important; height: 100%; max-height: none;
+      margin: 0 !important; border-radius: 0; border: none;
+      display: flex; flex-direction: column;
+    }
+    .fs-overlay .modal-swipe-bar { display: none; }
+    .fs-overlay .modal-head { flex: 0 0 auto; padding-top: calc(16px + env(safe-area-inset-top, 0px)); }
+    .fs-overlay .modal-body { flex: 1 1 auto; max-height: none !important; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+    .fs-overlay .modal-foot { flex: 0 0 auto; padding-bottom: calc(14px + env(safe-area-inset-bottom, 0px)); }
+    .fs-overlay #patientSaveError { flex: 0 0 auto; }
+    .tools-details { margin: 0; }
+  }

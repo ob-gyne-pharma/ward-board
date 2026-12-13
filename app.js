@@ -2512,7 +2512,12 @@
 
     moreWrap.appendChild(moreBtn);
     moreWrap.appendChild(moreMenu);
+    var txQuick = document.createElement("button");
+    txQuick.className = "btn-outline"; txQuick.style.cssText = "padding:9px 12px;font-size:0.82rem;white-space:nowrap;";
+    txQuick.textContent = "🔀 Transfer"; txQuick.title = "Move to another ward";
+    txQuick.onclick = function(e){ e.stopPropagation(); openTransferModal(room, bed); };
     actions.appendChild(updateBtn);
+    actions.appendChild(txQuick);
     actions.appendChild(moreWrap);
     card.appendChild(actions);
 
@@ -2808,86 +2813,14 @@
       var txBtn = document.getElementById("fl_transferPostnatal");
       if(txBtn){
         txBtn.onclick = function(){
-          // Validate delivery details
-          var mode = (document.getElementById("fl_modeDelivery")||{}).value;
-          if(!mode){ showToast("⚠️ Please select mode of delivery before transferring."); return; }
-
-          // Find the postnatal ward (first ward that is not labour room)
-          var postnatalWardId = null;
-          state.wardOrder.forEach(function(id){
-            if(!postnatalWardId && id !== "ward_labour" && !state.wards[id].isLabourWard){
-              postnatalWardId = id;
-            }
-          });
-          if(!postnatalWardId){ showToast("No postnatal ward found. Add a ward first."); return; }
-
-          // Find first empty bed in postnatal ward
-          var postnatalWard = state.wards[postnatalWardId];
-          var targetBed = null;
-          var _prc = postnatalWard.roomCount || 19;
-          outer: for(var r=1; r<=_prc; r++){
-            for(var bi=0; bi<["A","B"].length; bi++){
-              var b = ["A","B"][bi];
-              var bk = r+b;
-              if(b==="B" && !(postnatalWard.roomConfig&&postnatalWard.roomConfig[r]&&postnatalWard.roomConfig[r].hasB) && !postnatalWard.rooms[bk]) continue;
-              if(!postnatalWard.rooms[bk]){ targetBed = bk; break outer; }
-            }
-          }
-          if(!targetBed){ showToast("⚠️ No empty beds in "+postnatalWard.name+". Transfer manually."); return; }
-
-          showConfirm(
-            "🔀 Transfer to Postnatal",
-            "Transfer "+escapeHtml(patient ? patient.name : "patient")+" to "+postnatalWard.name+" Bed "+targetBed+" as postnatal?",
-            "Transfer", "btn-primary",
-            function(){
-              // Save the modal first to capture latest labour data
-              var saveBtn = document.getElementById("savePatientModal");
-              if(saveBtn) saveBtn.click();
-
-              // Schedule transfer after save (100ms delay)
-              setTimeout(function(){
-                var labWard = state.wards["ward_labour"];
-                var src = labWard ? labWard.rooms[bedKey(_currentRoom, _currentBed)] : null;
-                if(!src) return;
-
-                var deliveryTime  = (document.getElementById("fl_deliveryTime")||{}).value || "";
-                var babyWeight    = (document.getElementById("fl_babyWeight")||{}).value   || "";
-                var apgar         = (document.getElementById("fl_apgar")||{}).value        || "";
-                var babySex       = (document.getElementById("fl_babySex")||{}).value      || "";
-                var modeOfDel     = (document.getElementById("fl_modeDelivery")||{}).value || "";
-
-                // Build postnatal patient record
-                postnatalWard.rooms[targetBed] = Object.assign({}, src, {
-                  type:            "postnatal",
-                  acuity:          src.acuity === "urgent" ? "urgent" : "stable",
-                  transferredFrom: "Labour Room",
-                  transferredAt:   nowISO(),
-                  transferredBy:   getStaffName()||"Staff",
-                  modeOfDelivery:  modeOfDel,
-                  deliveryTime:    deliveryTime,
-                  babyWeight:      babyWeight,
-                  apgar:           apgar,
-                  babySex:         babySex,
-                  history:         (src.history||[]).concat([{
-                    time:      nowISO(),
-                    type:      "transfer",
-                    updatedBy: getStaffName()||"Staff",
-                    situation: "Delivered — "+modeOfDel+(babyWeight?" · Baby "+babyWeight+"g":"")+(apgar?" · APGAR "+apgar:""),
-                    plan:      "Transferred to postnatal care"
-                  }])
-                });
-
-                // Clear labour room bed
-                delete labWard.rooms[bedKey(_currentRoom, _currentBed)];
-
-                hodLog("transfer", "Labour → Postnatal — ID "+pidOf(src)+" → "+postnatalWard.name+" bed "+targetBed, "Labour Room");
-                saveState();
-                document.getElementById("patientOverlay").classList.remove("show");
-                showToast("✓ "+escapeHtml(src.name||"Patient")+" transferred to "+postnatalWard.name+" Bed "+targetBed);
-                render();
-              }, 150);
-            }
-          );
+          var r = _currentRoom, bd = _currentBed;
+          var saveBtn = document.getElementById("savePatientModal");
+          if(saveBtn) saveBtn.click();                       // keep what was typed
+          setTimeout(function(){
+            var po = document.getElementById("patientOverlay");
+            if(po && po.classList.contains("show")) return;  // saving failed — stay on the form
+            if(currentWard().rooms[bedKey(r, bd)]) openTransferModal(r, bd);
+          }, 150);
         };
       }
     })();
@@ -3455,6 +3388,63 @@
   ============================================================ */
   var _pendingTransfer = null;
 
+  /* ── Ward-to-ward transfer (used by the card button, the ⋯ menu and the Labour form) ── */
+  function isLabourWardObj(w){ return !!(w && w.isLabourWard); }
+  function countFreeBeds(w){
+    var n = 0, total = (w && w.roomCount) || ROOMS_PER_WARD;
+    for(var r = 1; r <= total; r++){
+      ["A","B"].forEach(function(b){
+        var key = r + b;
+        if(b === "B" && !(w.roomConfig && w.roomConfig[r] && w.roomConfig[r].hasB) && !w.rooms[key]) return;
+        if(!w.rooms[key]) n++;
+      });
+    }
+    return n;
+  }
+  // Moving into the Labour Room → Labour patient. Moving out → Postnatal if she delivered, else Antenatal.
+  function convertTypeForWard(p, fromW, toW){
+    var toL = isLabourWardObj(toW), fromL = isLabourWardObj(fromW);
+    if(toL && !fromL){
+      p.type = "labour";
+      var ld = Object.assign({}, p.labourData || {});
+      if(!ld.lmp && p.lmp) ld.lmp = p.lmp;
+      if(!ld.edd && p.edd) ld.edd = p.edd;
+      if(!ld.gestation && p.gestation) ld.gestation = p.gestation;
+      p.labourData = ld;
+    } else if(fromL && !toL){
+      var d = p.labourData || {};
+      if(d.modeDelivery){
+        p.type = "postnatal"; p.modeDelivery = d.modeDelivery;
+        if(d.babyWeight) p.babyWeight = d.babyWeight;
+        if(d.apgar) p.apgar = d.apgar;
+      } else p.type = "antenatal";
+    }
+  }
+  function transferHintText(fromW, toW, patient){
+    var toL = isLabourWardObj(toW), fromL = isLabourWardObj(fromW);
+    if(toL && !fromL) return "She will be listed as a Labour patient (labour details are under More details).";
+    if(fromL && !toL) return (patient && patient.labourData && patient.labourData.modeDelivery)
+      ? "Delivered — she will be listed as Postnatal." : "No delivery recorded — she will be listed as Antenatal.";
+    return "";
+  }
+  // returns true on success, "occupied" if the destination bed is taken, false otherwise
+  function transferPatient(fromWardId, key, toWardId, toBed){
+    var fromW = state.wards[fromWardId], toW = state.wards[toWardId];
+    var patient = fromW && fromW.rooms && fromW.rooms[key];
+    if(!patient || !toW) return false;
+    if(!toW.rooms) toW.rooms = {};
+    if(toW.rooms[toBed]) return "occupied";                       // never overwrite another patient
+    var moved = Object.assign({}, patient, {
+      transferredFrom: fromW.name + " " + key, transferredAt: nowISO(), transferredBy: getStaffName() || "Staff"
+    });
+    convertTypeForWard(moved, fromW, toW);
+    hodLog("transfer", "Transferred — ID " + pidOf(moved) + " from " + fromW.name + " " + key + " → " + toW.name + " " + toBed, fromW.name);
+    toW.rooms[toBed] = moved;
+    delete fromW.rooms[key];
+    saveState(); render();
+    return true;
+  }
+
   function openTransferModal(room, bed){
     var w = currentWard();
     var patient = w.rooms[bedKey(room,bed)];
@@ -3471,7 +3461,7 @@
       if(id === activeWardId) return;
       var opt = document.createElement("option");
       opt.value = id;
-      opt.textContent = state.wards[id].name;
+      opt.textContent = state.wards[id].name + " (" + countFreeBeds(state.wards[id]) + " free)";
       wardSel.appendChild(opt);
     });
     if(!wardSel.options.length){
@@ -3487,6 +3477,12 @@
   }
 
   function populateTransferBeds(wardId){
+    var hintEl = document.getElementById("transferHint");
+    if(hintEl && _pendingTransfer){
+      var _src = state.wards[_pendingTransfer.fromWardId];
+      hintEl.textContent = transferHintText(_src, state.wards[wardId], _src && _src.rooms[bedKey(_pendingTransfer.room, _pendingTransfer.bed)]);
+      hintEl.style.display = hintEl.textContent ? "block" : "none";
+    }
     var bedSel = document.getElementById("transferBedSelect");
     bedSel.innerHTML = "";
     var w = state.wards[wardId]; if(!w) return;
@@ -3520,26 +3516,15 @@
     var toWardId = document.getElementById("transferWardSelect").value;
     var toBed    = document.getElementById("transferBedSelect").value;
     if(!toWardId || !toBed){ document.getElementById("transferError").textContent="Please select a destination bed."; document.getElementById("transferError").style.display="block"; return; }
-    var fromW = state.wards[_pendingTransfer.fromWardId];
-    var toW   = state.wards[toWardId];
-    var key   = bedKey(_pendingTransfer.room, _pendingTransfer.bed);
-    var patient = fromW.rooms[key];
-    if(!patient) return;
-
-    // Log the transfer
-    hodLog("transfer", "Transferred — ID "+pidOf(patient)+" from "+fromW.name+" "+_pendingTransfer.room+_pendingTransfer.bed+" → "+toW.name+" "+toBed, fromW.name);
-
-    // Move patient
-    toW.rooms[toBed] = Object.assign({}, patient, {
-      transferredFrom: fromW.name + " " + _pendingTransfer.room + _pendingTransfer.bed,
-      transferredAt:   nowISO(),
-      transferredBy:   getStaffName()||"Staff"
-    });
-    delete fromW.rooms[key];
-    saveState();
+    var res = transferPatient(_pendingTransfer.fromWardId, bedKey(_pendingTransfer.room, _pendingTransfer.bed), toWardId, toBed);
+    if(res !== true){
+      var errEl = document.getElementById("transferError");
+      errEl.textContent = res === "occupied" ? "That bed was just taken — please pick another." : "Could not transfer this patient.";
+      errEl.style.display = "block"; populateTransferBeds(toWardId); return;
+    }
     document.getElementById("transferOverlay").classList.remove("show");
+    showToast("✓ Transferred to " + state.wards[toWardId].name + " · bed " + toBed);
     _pendingTransfer = null;
-    render();
   };
 
 
@@ -3962,7 +3947,7 @@
     var data = JSON.stringify({
       exportedAt: nowISO(),
       exportedBy: getStaffName()||"Lead",
-      appVersion: "v3.14.0",
+      appVersion: "v3.15.0",
       state: state
     }, null, 2);
     var blob = new Blob([data], {type:"application/json"});
@@ -4002,7 +3987,7 @@
       blob = new Blob([JSON.stringify({
         exportedAt: nowISO(),
         exportedBy: getStaffName()||"Lead",
-        appVersion: "v3.14.0",
+        appVersion: "v3.15.0",
         entries: rows
       }, null, 2)], {type:"application/json"});
     } else {
@@ -5208,574 +5193,6 @@
   })();
 
   /* ══════════════════════════════════════════════════════════
-     VOICE ADMIT — local speech parsing, zero cost, offline-ready
-     Supports: Arabic, English, Hindi, Urdu, mixed
-     Flow: tap 🎤 → speak → review parsed fields → confirm → fills form
-  ══════════════════════════════════════════════════════════ */
-  (function(){
-
-    // ── Arabic-English-Hindi-Urdu word maps ───────────────────
-    var ACUITY_WORDS = {
-      urgent:   ["urgent","عاجل","حرج","خطر","طارئ","अत्यावश्यक","فوری","critical","خطير"],
-      review:   ["review","مراجعة","مراجعه","راجع","समीक्षा","جائزہ","reassess","يراجع"],
-      stable:   ["stable","مستقر","ثابت","स्थिर","مستحکم","جيد","بخير"]
-    };
-
-    var TYPE_WORDS = {
-      antenatal: ["antenatal","حامل","حوامل","pregnancy","pregnant","حمل","गर्भवती","حاملہ","antenatal","prenatal"],
-      postnatal: ["postnatal","بعد الولادة","postpartum","نفاس","प्रसवोत्तर","بعد از زایمان","after delivery","بعد الوضع"],
-      labour:    ["labour","labor","مخاض","وضع","طلق","प्रसव","زچگی","delivering","في المخاض","active labour"],
-      gynae:     ["gynae","gynaecology","gynecology","نسائية","نسائيه","نساء","स्त्री रोग","امراض نسواں","gyne"]
-    };
-
-    var GESTATION_TRIGGERS = ["week","weeks","أسبوع","أسابيع","اسبوع","هفته","सप्ताह","ہفتہ","wks","wk","عمر الحمل","gestation"];
-    var AGE_TRIGGERS       = ["year","years","سنة","سنوات","عام","عمر","साल","سال","yrs","yr","y","yo"];
-    var LMP_TRIGGERS       = ["lmp","last period","آخر دورة","آخر حيضة","last menstrual","dmc","تاريخ"];
-    var GRAVIDA_RE         = /\bG\s*(\d+)\s*P\s*(\d+)\b/i;
-    var PARA_RE            = /\bP\s*(\d+)\b/i;
-    var GESTATION_RE       = /(\d{1,2})\s*[+\-]\s*(\d)\s*(?:week|wk|أسبوع|سप्ताह|ہفتہ|هفته)/i;
-    var GESTATION_RE2      = /(\d{1,2})\s*(?:week|weeks|wks|wk|أسبوع|أسابيع|اسبوع|سप्ताह|ہفتہ)/i;
-    var AGE_RE             = /(\d{1,3})\s*(?:year|years|سنة|سنوات|عام|عمر|साल|سال|yrs|yr|y\b|yo)/i;
-    var NUM_RE             = /\d+/;
-
-    // Common OB-Gyne diagnoses — Arabic + English + Hindi + Urdu
-    var DIAGNOSIS_MAP = [
-      { keys:["pre-eclampsia","preeclampsia","pre eclampsia","ما قبل الارتعاج","تسمم حمل","تسمم الحمل","प्रीएक्लेम्पसिया","پری ایکلیمپسیا"], val:"Pre-eclampsia" },
-      { keys:["eclampsia","ارتعاج","eclampsia","एक्लेम्पसिया","ایکلیمپسیا"], val:"Eclampsia" },
-      { keys:["lscs","elective lscs","emergency lscs","قيصرية","عملية قيصرية","سيزارية","لقيصرية","सिजेरियन","سیزرین"], val:"LSCS" },
-      { keys:["svd","normal delivery","طبيعي","ولادة طبيعية","وضع طبيعي","सामान्य प्रसव","نارمل ڈیلیوری"], val:"SVD" },
-      { keys:["pprom","prom","premature rupture","انفجار أغشية مبكر","كيس مبكر","PPROM"], val:"PPROM" },
-      { keys:["placenta previa","placenta praevia","المشيمة المنزاحة","مشيمة منزاحة","अपरा प्रेविया","نال پیشرو"], val:"Placenta praevia" },
-      { keys:["abruption","placental abruption","انفصال المشيمة","अपरा विघटन","جفت کی علیحدگی"], val:"Placental abruption" },
-      { keys:["gestational diabetes","gdm","سكري حمل","سكري الحمل","गर्भावधि मधुमेह","حمل کی شکر"], val:"Gestational diabetes" },
-      { keys:["hypertension","htn","ضغط","ارتفاع ضغط","उच्च रक्तचाप","ہائی بلڈ پریشر","high bp","high blood pressure"], val:"Hypertension in pregnancy" },
-      { keys:["threatened miscarriage","threatened abortion","تهديد إجهاض","إجهاض مهدد","खतरे में गर्भपात","مشتبہ اسقاط"], val:"Threatened miscarriage" },
-      { keys:["miscarriage","abortion","إجهاض","اجهاض","गर्भपात","اسقاط حمل"], val:"Miscarriage" },
-      { keys:["ectopic","خارج الرحم","حمل خارج الرحم","अस्थानिक गर्भावस्था","ایکٹوپک"], val:"Ectopic pregnancy" },
-      { keys:["molar","عنب الرحم","حمل عنبي","मोलर गर्भावस्था","مولر حمل"], val:"Molar pregnancy" },
-      { keys:["fibroid","uterine fibroid","ورم ليفي","الألياف الرحمية","गर्भाशय फाइब्रॉएड","رحم کی رسولی"], val:"Uterine fibroid" },
-      { keys:["ovarian cyst","كيس مبيض","كيسة مبيضية","अंडाशय पुटी","بیضہ دانی کی گلٹی"], val:"Ovarian cyst" },
-      { keys:["pcos","متلازمة المبيض المتكيس","تكيس المبايض","पीसीओएस","پی سی او ایس"], val:"PCOS" },
-      { keys:["endometriosis","بطانة رحم مهاجرة","انتباذ بطانة الرحم","एंडोमेट्रियोसिस","اینڈومیٹریوسس"], val:"Endometriosis" },
-      { keys:["retained placenta","مشيمة ناقصة","احتباس المشيمة","अवधारित अपरा","رکی ہوئی نال"], val:"Retained placenta" },
-      { keys:["pph","postpartum haemorrhage","نزيف ما بعد الولادة","نزيف بعد الوضع","प्रसवोत्तर रक्तस्राव","بعد از زایمان خون ریزی"], val:"PPH" },
-      { keys:["induction","تحريض الولادة","تحريض طلق","प्रसव प्रेरण","ڈیلیوری انڈکشن"], val:"Induction of labour" },
-      { keys:["iugr","fgr","تقييد نمو الجنين","ضعف نمو الجنين","भ्रूण विकास प्रतिबंध","جنین کی نشوونما میں رکاوٹ"], val:"IUGR / FGR" },
-      { keys:["preterm","preterm labour","مخاض مبكر","وضع مبكر","समय से पहले प्रसव","قبل از وقت زچگی"], val:"Preterm labour" },
-      { keys:["cholestasis","ركود صفراوي","حكة الحمل","गर्भावस्था में कोलेस्टेसिस","حمل میں کولیسٹیسس"], val:"Obstetric cholestasis" }
-    ];
-
-    window._wbDxMap = DIAGNOSIS_MAP; // shared with field-by-field voice
-
-    // Whole-word matching so short keywords can't fire inside other words
-    function hasKey(low, key){
-      var k = String(key).toLowerCase();
-      if(/^[a-z0-9 \-]+$/.test(k)){
-        var esc = k.replace(/[-\/\\^$*+?.()|[\]{}]/g, "\\$&");
-        return new RegExp("(^|[^a-z0-9])" + esc + "($|[^a-z0-9])").test(low);
-      }
-      if(k.length >= 3) return low.indexOf(k) !== -1;
-      return (" " + low.replace(/[،,.؟?!]/g, " ") + " ").indexOf(" " + k + " ") !== -1;
-    }
-
-    // ── Core parser — runs locally, zero cost ─────────────────
-    function parseVoiceText(text){
-      var t   = text.trim();
-      var low = t.toLowerCase();
-      var result = { name:"", age:"", diagnosis:"", gestation:"", gravida:"", acuity:"", type:"", situation:"", lmp:"" };
-
-      // 1. Gravida/Para — G2P1
-      var gm = t.match(GRAVIDA_RE);
-      if(gm) result.gravida = "G"+gm[1]+"P"+gm[2];
-      else {
-        var gmAr = t.match(/جي\s*(\d+)\s*بي\s*(\d+)/);
-        if(gmAr) result.gravida = "G"+gmAr[1]+"P"+gmAr[2];
-      }
-
-      // 2. Gestation — "36+2 weeks" or "36 weeks"
-      var gestm = t.match(GESTATION_RE) || t.match(GESTATION_RE2);
-      if(gestm){
-        result.gestation = gestm[1] + (gestm[2] !== undefined ? "+"+gestm[2] : "+0") + " weeks";
-      }
-
-      // 3. Age — "28 years" / "عمر 28"
-      // Arabic: عمر comes BEFORE the number
-      var arabicAgeM = t.match(/(?:عمر|سن)\s*(\d{1,3})/);
-      if(arabicAgeM){
-        result.age = arabicAgeM[1] + "y";
-      } else {
-        var agem = t.match(AGE_RE);
-        if(agem) result.age = agem[1] + "y";
-      }
-
-      // 4. Acuity
-      ["urgent","review","stable"].forEach(function(ac){
-        if(result.acuity) return;
-        if(ACUITY_WORDS[ac].some(function(w){ return hasKey(low, w); })) result.acuity = ac;
-      });
-
-      // 5. Patient type
-      for(var tp in TYPE_WORDS){
-        if(result.type) break;
-        if(TYPE_WORDS[tp].some(function(w){ return hasKey(low, w); })) result.type = tp;
-      }
-
-      // 6. Diagnosis — longest match wins
-      var bestDx = null, bestLen = 0;
-      DIAGNOSIS_MAP.forEach(function(d){
-        d.keys.forEach(function(k){
-          if(hasKey(low, k) && k.length > bestLen){
-            bestDx = d.val; bestLen = k.length;
-          }
-        });
-      });
-      if(bestDx) result.diagnosis = bestDx;
-
-      // 7. Name — heuristic:
-      // Remove known non-name tokens, take leading words
-      var cleaned = t
-        // remove gravida
-        .replace(GRAVIDA_RE, "").replace(/جي\s*\d+\s*بي\s*\d+/, "")
-        // remove gestation
-        .replace(GESTATION_RE, "").replace(GESTATION_RE2, "")
-        // remove age
-        .replace(AGE_RE, "").replace(/(?:عمر|سن)\s*\d{1,3}/, "")
-        // remove acuity words
-        .replace(/urgent|عاجل|حرج|review|مراجعة|stable|مستقر|अत्यावश्यक|فوری|समीक्षا|स्थिर/gi, "")
-        // remove diagnosis keywords
-        .replace(new RegExp(DIAGNOSIS_MAP.map(function(d){ return d.keys.join("|"); }).join("|"), "gi"), "")
-        // remove type words
-        .replace(/antenatal|postnatal|labour|labor|gynae|حامل|مخاض|نسائية|गर्भवती|زچگی/gi, "")
-        // remove numbers
-        .replace(/\d+/g, "")
-        // remove punctuation
-        .replace(/[،,\.،]/g, " ")
-        .replace(/\s+/g, " ").trim();
-
-      // Name is the first meaningful segment (2-30 chars)
-      var nameWords = cleaned.split(/\s+/).filter(function(w){ return w.length > 1; });
-      if(nameWords.length){
-        // Take up to 3 words as name
-        var nameParts = nameWords.slice(0, 3);
-        // Capitalise English words, keep Arabic/Hindi/Urdu as-is
-        result.name = nameParts.map(function(w){
-          return /^[a-z]/i.test(w) ? w.charAt(0).toUpperCase() + w.slice(1).toLowerCase() : w;
-        }).join(" ");
-      }
-
-      // 8. Remaining text becomes situation if long enough
-      var situationText = cleaned;
-      if(result.name) situationText = situationText.replace(result.name, "").trim();
-      if(situationText.length > 10) result.situation = situationText;
-
-      return result;
-    }
-
-    // ── Build confirmation review card ────────────────────────
-    function buildReviewCard(parsed, transcript){
-      var fields = [
-        { key:"name",      label:"Name",         labelAr:"الاسم",       val: parsed.name },
-        { key:"age",       label:"Age",          labelAr:"العمر",       val: parsed.age },
-        { key:"diagnosis", label:"Diagnosis",    labelAr:"التشخيص",    val: parsed.diagnosis },
-        { key:"gestation", label:"Gestation",    labelAr:"عمر الحمل",  val: parsed.gestation },
-        { key:"gravida",   label:"Gravida/Para", labelAr:"الحمل/الولادة", val: parsed.gravida },
-        { key:"acuity",    label:"Acuity",       labelAr:"الحالة",     val: parsed.acuity },
-        { key:"type",      label:"Type",         labelAr:"النوع",      val: parsed.type },
-        { key:"situation", label:"Situation",    labelAr:"الوضع",      val: parsed.situation }
-      ];
-
-      var html = '<div style="font-size:0.8rem;font-weight:600;margin-bottom:8px;color:var(--accent);">✅ Review and confirm — edit anything before applying:</div>';
-      html += '<div style="font-size:0.72rem;color:var(--ink-mute);margin-bottom:10px;padding:6px 8px;background:var(--paper);border-radius:6px;border:0.5px solid var(--line);">🎤 &ldquo;'+escapeHtml(transcript)+'&rdquo;</div>';
-      html += '<div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">';
-      fields.forEach(function(f){
-        var isEmpty = !f.val;
-        html += '<div style="display:flex;flex-direction:column;gap:2px;">';
-        html += '<label style="font-size:0.68rem;font-weight:600;color:'+(isEmpty?'var(--ink-mute)':'var(--ink-soft)')+';">'+f.label+' / '+f.labelAr+'</label>';
-        html += '<input data-vfield="'+f.key+'" value="'+escapeHtml(f.val||'')+'" placeholder="'+(isEmpty?'Not recognised — type here':'')+'" style="font-size:0.82rem;padding:5px 8px;border:0.5px solid '+(isEmpty?'var(--amber)':'var(--accent)')+';border-radius:7px;background:var(--paper);color:var(--ink);width:100%;">';
-        html += '</div>';
-      });
-      html += '</div>';
-      return html;
-    }
-
-    // ── Apply confirmed fields to the admit form ──────────────
-    function applyParsedToForm(parsed){
-      function trySet(id, val){ if(val){ var el=document.getElementById(id); if(el) el.value=val; } }
-      trySet("f_name",      parsed.name);
-      trySet("f_age",       parsed.age);
-      trySet("f_diagnosis", parsed.diagnosis);
-      trySet("f_gestation", parsed.gestation);
-      trySet("f_situation", parsed.situation);
-      // Gravida — try both antenatal and labour fields
-      if(parsed.gravida){
-        trySet("f_gravida",  parsed.gravida);
-        trySet("fl_gravida", parsed.gravida);
-        trySet("f_indication", parsed.gravida);
-      }
-      // Gestation also into labour field
-      if(parsed.gestation){
-        trySet("fl_gestation", parsed.gestation);
-      }
-      // Acuity
-      if(parsed.acuity && typeof setAcuityUI === "function") setAcuityUI(parsed.acuity);
-      // Type
-      if(parsed.type && typeof setTypeUI === "function") setTypeUI(parsed.type);
-      else if(parsed.type){
-        // Fallback direct call
-        var evt = document.querySelector('#typeToggle .type-btn[data-type="'+parsed.type+'"]');
-        if(evt) evt.click();
-      }
-    }
-
-    window._wbParseVoice  = parseVoiceText;
-    window._wbBuildReview = buildReviewCard;
-    window._wbApplyParsed = applyParsedToForm;
-
-    // ── Speech recognition setup ──────────────────────────────
-    var SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-    var voiceBtn    = document.getElementById("voiceAdmitBtn");
-    var voiceLang   = document.getElementById("voiceLang");
-    var voiceStatus = document.getElementById("voiceStatus");
-    var voiceTranscriptBox  = document.getElementById("voiceTranscript");
-    var voiceTranscriptText = document.getElementById("voiceTranscriptText");
-    var voiceInterim        = document.getElementById("voiceInterim");
-    var voiceParsed         = document.getElementById("voiceParsed");
-    var voiceBtnLabel       = document.getElementById("voiceBtnLabel");
-
-    if(!voiceBtn) return;
-
-    if(!SpeechRecognition){
-      voiceBtn.style.display = "none";
-      return; // Browser doesn't support speech — hide button silently
-    }
-
-    var recognition = new SpeechRecognition();
-    var isListening = false;
-    var finalTranscript = "";
-    var _reviewMode = false;
-
-    function setVoiceStatus(msg, col){
-      if(voiceStatus){ voiceStatus.textContent = msg; voiceStatus.style.color = col||"var(--ink-mute)"; }
-    }
-
-    function resetVoiceUI(){
-      isListening = false; _reviewMode = false;
-      if(voiceBtnLabel) voiceBtnLabel.textContent = "Voice admit";
-      voiceBtn.style.borderColor = "var(--accent)";
-      voiceBtn.style.color = "var(--accent)";
-      voiceBtn.style.background = "";
-      setVoiceStatus("", "");
-      if(voiceInterim) voiceInterim.textContent = "";
-    }
-
-    // ── Start listening ───────────────────────────────────────
-    function startListening(){
-      finalTranscript = "";
-      _reviewMode = false;
-
-      // Pick language
-      var lang = voiceLang ? voiceLang.value : "ar-SA";
-      // For mixed mode, use ar-SA with interimResults — catches English too
-      recognition.lang = lang === "ar-SA en-US" ? "ar-SA" : lang;
-      recognition.continuous = true;
-      recognition.interimResults = true;
-      recognition.maxAlternatives = 1;
-
-      recognition.start();
-      isListening = true;
-      voiceBtn.classList.add("recording");
-      if(voiceBtnLabel) voiceBtnLabel.textContent = "Listening… tap to stop";
-      voiceBtn.style.borderColor = "var(--red)";
-      voiceBtn.style.color = "var(--red)";
-      voiceBtn.style.background = "var(--red-soft)";
-      if(voiceTranscriptBox) voiceTranscriptBox.style.display = "block";
-      if(voiceTranscriptText) voiceTranscriptText.textContent = "";
-      if(voiceInterim) voiceInterim.textContent = "";
-      if(voiceParsed) voiceParsed.style.display = "none";
-      setVoiceStatus("🔴 Recording — speak now", "var(--red)");
-    }
-
-    // ── Stop listening → show review card ─────────────────────
-    function stopListening(){
-      recognition.stop();
-      isListening = false;
-      voiceBtn.classList.remove("recording");
-      if(voiceBtnLabel) voiceBtnLabel.textContent = "Voice admit";
-      voiceBtn.style.borderColor = "var(--accent)";
-      voiceBtn.style.color = "var(--accent)";
-      voiceBtn.style.background = "";
-    }
-
-    recognition.onresult = function(e){
-      var interim = "";
-      for(var i = e.resultIndex; i < e.results.length; i++){
-        if(e.results[i].isFinal){
-          finalTranscript += e.results[i][0].transcript + " ";
-        } else {
-          interim += e.results[i][0].transcript;
-        }
-      }
-      if(voiceTranscriptText) voiceTranscriptText.textContent = finalTranscript;
-      if(voiceInterim) voiceInterim.textContent = interim;
-    };
-
-    recognition.onerror = function(e){
-      var msg = e.error === "not-allowed" ? "⚠️ Microphone permission denied — tap to allow in browser settings"
-              : e.error === "no-speech"   ? "No speech detected — tap and try again"
-              : "Error: " + e.error;
-      setVoiceStatus(msg, "var(--amber)");
-      resetVoiceUI();
-    };
-
-    recognition.onend = function(){
-      if(!isListening && finalTranscript.trim()){
-        showReviewCard(finalTranscript.trim());
-      } else if(!isListening){
-        setVoiceStatus("Nothing heard — tap 🎤 to try again", "var(--ink-mute)");
-      }
-    };
-
-    // ── Show review card ──────────────────────────────────────
-    function showReviewCard(transcript){
-      _reviewMode = true;
-      var parsed = parseVoiceText(transcript);
-
-      if(voiceParsed){
-        voiceParsed.style.display = "block";
-        voiceParsed.innerHTML = buildReviewCard(parsed, transcript);
-
-        // Add Confirm and Re-record buttons
-        var foot = document.createElement("div");
-        foot.style.cssText = "display:flex;gap:8px;margin-top:10px;flex-wrap:wrap;";
-
-        var confirmBtn = document.createElement("button");
-        confirmBtn.className = "btn-primary";
-        confirmBtn.textContent = "✓ Confirm and fill form";
-        confirmBtn.style.cssText = "font-size:0.82rem;padding:8px 16px;flex:1;";
-        confirmBtn.onclick = function(){
-          // Read edited values from review inputs
-          var edited = Object.assign({}, parsed);
-          voiceParsed.querySelectorAll("[data-vfield]").forEach(function(inp){
-            edited[inp.dataset.vfield] = inp.value.trim();
-          });
-          applyParsedToForm(edited);
-          // Clear voice UI
-          voiceParsed.style.display = "none";
-          if(voiceTranscriptBox) voiceTranscriptBox.style.display = "none";
-          setVoiceStatus("✓ Fields filled — review and save", "var(--accent)");
-          if(voiceBtnLabel) voiceBtnLabel.textContent = "Voice admit";
-          _reviewMode = false;
-          showToast("✓ Voice data applied — check and save");
-        };
-
-        var reRecordBtn = document.createElement("button");
-        reRecordBtn.className = "btn-outline";
-        reRecordBtn.textContent = "🎤 Re-record";
-        reRecordBtn.style.cssText = "font-size:0.82rem;padding:8px 14px;";
-        reRecordBtn.onclick = function(){
-          voiceParsed.style.display = "none";
-          if(voiceTranscriptBox) voiceTranscriptBox.style.display = "none";
-          finalTranscript = "";
-          startListening();
-        };
-
-        var clearBtn = document.createElement("button");
-        clearBtn.className = "btn-outline";
-        clearBtn.textContent = "✕ Cancel";
-        clearBtn.style.cssText = "font-size:0.82rem;padding:8px 10px;color:var(--ink-mute);";
-        clearBtn.onclick = function(){
-          voiceParsed.style.display = "none";
-          if(voiceTranscriptBox) voiceTranscriptBox.style.display = "none";
-          resetVoiceUI();
-        };
-
-        foot.appendChild(confirmBtn);
-        foot.appendChild(reRecordBtn);
-        foot.appendChild(clearBtn);
-        voiceParsed.appendChild(foot);
-      }
-
-      setVoiceStatus("Review the fields below — edit anything wrong, then confirm", "var(--ink-soft)");
-      if(voiceBtnLabel) voiceBtnLabel.textContent = "Voice admit";
-    }
-
-    // ── Main button toggle ────────────────────────────────────
-    voiceBtn.onclick = function(){
-      if(_reviewMode) return; // ignore tap during review
-      if(isListening){
-        stopListening();
-      } else {
-        // Check mic permission first
-        if(navigator.mediaDevices && navigator.mediaDevices.getUserMedia){
-          navigator.mediaDevices.getUserMedia({ audio: true }).then(function(stream){
-            stream.getTracks().forEach(function(t){ t.stop(); }); // release immediately
-            startListening();
-          }).catch(function(){
-            setVoiceStatus("⚠️ Microphone not allowed — check browser settings", "var(--amber)");
-          });
-        } else {
-          startListening(); // older browsers — try directly
-        }
-      }
-    };
-
-    // Hide voice bar when modal closes
-    var closeBtn = document.getElementById("closePatientModal");
-    var cancelBtn = document.getElementById("cancelPatientModal");
-    function cleanupVoice(){
-      if(isListening) recognition.stop();
-      resetVoiceUI();
-      if(voiceTranscriptBox) voiceTranscriptBox.style.display = "none";
-      if(voiceParsed){ voiceParsed.style.display = "none"; voiceParsed.innerHTML = ""; }
-      finalTranscript = "";
-    }
-    if(closeBtn)  closeBtn.addEventListener("click",  cleanupVoice);
-    if(cancelBtn) cancelBtn.addEventListener("click", cleanupVoice);
-
-  })();
-
-
-  /* ══════════════════════════════════════════════════════════
-     FIELD-BY-FIELD VOICE — one short phrase, one language, one field
-     Names use the "Speaking language" choice; age/diagnosis/notes
-     use the "Medical terms" language (English by default).
-     Fills the form field directly — still editable, nothing saved
-     until the nurse taps Save Patient.
-  ══════════════════════════════════════════════════════════ */
-  (function(){
-    var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if(!SR) return;
-
-    var FIELD_DEFS = [
-      { id:"f_name",      kind:"name" },
-      { id:"f_age",       kind:"age"  },
-      { id:"f_diagnosis", kind:"med"  },
-      { id:"f_allergy",   kind:"med"  },
-      { id:"f_situation", kind:"med", append:true },
-      { id:"f_plan",      kind:"med", append:true }
-    ];
-
-    function normDigits(s){
-      return s.replace(/[\u0660-\u0669]/g, function(d){ return String(d.charCodeAt(0)-0x0660); })
-              .replace(/[\u06F0-\u06F9]/g, function(d){ return String(d.charCodeAt(0)-0x06F0); })
-              .replace(/[\u0966-\u096F]/g, function(d){ return String(d.charCodeAt(0)-0x0966); });
-    }
-    function lev(a, b){
-      var m=a.length, n=b.length, i, j, prev, cur, tmp;
-      if(!m) return n; if(!n) return m;
-      prev = []; for(j=0;j<=n;j++) prev[j]=j;
-      for(i=1;i<=m;i++){
-        cur=[i];
-        for(j=1;j<=n;j++){
-          cur[j] = Math.min(prev[j]+1, cur[j-1]+1, prev[j-1] + (a.charAt(i-1)===b.charAt(j-1)?0:1));
-        }
-        prev=cur;
-      }
-      return prev[n];
-    }
-    function clean(s){ return s.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu," ").replace(/\s+/g," ").trim(); }
-
-    // Tolerant diagnosis matching — handles mishearing like "pre eclamsia"
-    function fuzzyDx(text){
-      var map = window._wbDxMap || [];
-      var t = clean(text), best = null, bestScore = 1;
-      if(!t) return null;
-      map.forEach(function(d){
-        d.keys.forEach(function(k){
-          var kk = clean(k);
-          if(!kk) return;
-          if(t.indexOf(kk) !== -1){ best = d.val; bestScore = 0; return; }
-          var r = lev(t, kk) / Math.max(t.length, kk.length);
-          if(r < bestScore){ bestScore = r; best = d.val; }
-        });
-      });
-      return bestScore <= 0.18 ? best : null;
-    }
-
-    function langFor(kind){
-      var nameSel = document.getElementById("voiceLang");
-      var medSel  = document.getElementById("voiceMedLang");
-      if(kind === "name") return (nameSel && nameSel.value && nameSel.value.indexOf(" ")===-1) ? nameSel.value : "ar-SA";
-      return (medSel && medSel.value) ? medSel.value : "en-US";
-    }
-
-    var active = null, activeBtn = null;
-
-    function resetBtn(b){ if(b){ b.classList.remove("on"); b.textContent = "🎤"; } }
-
-    function attach(def){
-      var inp = document.getElementById(def.id);
-      if(!inp || inp.dataset.micAttached) return;
-      var wrap = inp.closest(".form-field");
-      var lab  = wrap ? wrap.querySelector("label") : null;
-      if(!lab) return;
-      inp.dataset.micAttached = "1";
-
-      var b = document.createElement("button");
-      b.type = "button"; b.className = "field-mic"; b.textContent = "🎤";
-      b.title = "Dictate this field";
-      lab.appendChild(b);
-
-      b.onclick = function(ev){
-        ev.preventDefault(); ev.stopPropagation();
-        if(active){ var wasThis = (activeBtn === b); active.stop(); if(wasThis) return; }
-
-        var rec = new SR();
-        var base = def.append ? inp.value.trim() : "";
-        var heard = "";
-        rec.lang = langFor(def.kind);
-        rec.interimResults = true;
-        rec.continuous = false;
-        rec.maxAlternatives = 1;
-
-        rec.onstart = function(){
-          active = rec; activeBtn = b;
-          b.classList.add("on"); b.textContent = "⏹";
-          showToast("🎤 Listening (" + rec.lang + ") — speak one short phrase");
-        };
-        rec.onresult = function(e){
-          var txt = "";
-          for(var i=0;i<e.results.length;i++) txt += e.results[i][0].transcript;
-          heard = txt.trim();
-          inp.value = (base ? base + " " : "") + heard;
-        };
-        rec.onerror = function(e){
-          var msg = e.error === "not-allowed" || e.error === "service-not-allowed" ? "Microphone blocked — allow it in browser settings"
-                  : e.error === "no-speech" ? "Nothing heard — tap 🎤 and try again, closer to the phone"
-                  : e.error === "network" ? "Speech recognition needs an internet connection"
-                  : e.error === "language-not-supported" ? "This language isn't supported on this device"
-                  : e.error === "aborted" ? "" : "Voice error: " + e.error;
-          if(msg) showToast("⚠️ " + msg);
-          if(!heard) inp.value = base;
-        };
-        rec.onend = function(){
-          active = null; activeBtn = null; resetBtn(b);
-          if(!heard) return;
-          var norm = normDigits(heard);
-          if(def.kind === "age"){
-            var m = norm.match(/\d{1,3}/);
-            if(m){ inp.value = m[0] + "y"; }
-            else { inp.value = base; showToast("⚠️ No number heard for age"); }
-          } else if(def.id === "f_diagnosis"){
-            var dx = fuzzyDx(heard);
-            if(dx){ inp.value = dx; showToast("✓ Matched diagnosis: " + dx); }
-            else { showToast("Heard: “" + heard + "” — please check spelling"); }
-          } else if(def.kind === "name"){
-            inp.value = heard.split(/\s+/).map(function(w){
-              return /^[a-z]/i.test(w) ? w.charAt(0).toUpperCase() + w.slice(1) : w;
-            }).join(" ");
-          }
-          inp.dispatchEvent(new Event("input", { bubbles:true }));
-        };
-
-        try { rec.start(); } catch(err){ showToast("⚠️ Could not start microphone"); }
-      };
-    }
-
-    FIELD_DEFS.forEach(attach);
-  })();
-
-  /* ══════════════════════════════════════════════════════════
      SIMPLE ADMIT — one ⚡ Summary button for Diagnosis + Plan
      (record / photo / type), everything else tucked under "More details".
   ══════════════════════════════════════════════════════════ */
@@ -5828,12 +5245,11 @@
         '<span><strong>Summary — Diagnosis &amp; Plan</strong><small>سجّل صوت · صوّر · أو اكتب — ويتحط في مكانه</small></span></button>' +
       '<div id="sumPanel" class="sum-panel" style="display:none;">' +
         '<div class="sum-row">' +
-          '<button type="button" id="sumMic" class="sum-btn">🎤 <span>تسجيل / Record</span></button>' +
           '<button type="button" id="sumPhotoBtn" class="sum-btn">📷 <span>تصوير / Photo</span></button>' +
           '<select id="sumLang" class="qa-select"><option value="en">English</option><option value="ar">العربية</option><option value="hi">हिन्दी</option><option value="ur">اردو</option></select>' +
           '<input type="file" id="sumFile" accept="image/*" style="display:none;">' +
         '</div>' +
-        '<textarea id="sumBox" rows="3" dir="auto" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="Speak, paste or type here…&#10;e.g. Pre-eclampsia 36 weeks. Plan: MgSO4, deliver tomorrow"></textarea>' +
+        '<textarea id="sumBox" rows="3" dir="auto" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="Type or paste here…&#10;e.g. Pre-eclampsia 36 weeks. Plan: MgSO4, deliver tomorrow"></textarea>' +
         '<div id="sumPhotoWrap" style="display:none;">' +
           '<div class="sum-hint">اسحب مربع حوالين الكلام المطلوب (أدق) — drag a box around the text you need</div>' +
           '<div class="sum-canvas-wrap"><canvas id="sumCanvas"></canvas></div>' +
@@ -5843,7 +5259,7 @@
         '<div id="sumStatus" class="sum-hint"></div>' +
         '<div class="sum-row"><button type="button" id="sumUse" class="btn-primary" style="flex:1;">✓ حطها في Diagnosis &amp; Plan</button>' +
           '<button type="button" id="sumClear" class="btn-outline">مسح</button></div>' +
-        '<div class="sum-hint">💡 قول كلمة <strong>Plan</strong> قبل الخطة: “Pre-eclampsia 36 weeks. Plan: MgSO4, deliver tomorrow”. من غيرها كل الكلام يروح Diagnosis. ميكروفون الكيبورد أدق من زر التسجيل.</div>' +
+        '<div class="sum-hint">💡 اكتب كلمة <strong>Plan</strong> قبل الخطة: “Pre-eclampsia 36 weeks. Plan: MgSO4, deliver tomorrow”. من غيرها كل الكلام يروح Diagnosis. وتقدر تستخدم ميكروفون الكيبورد بتاع موبايلك.</div>' +
       '</div>';
 
     // ── Re-order: essentials on top, the rest inside "More details" ──
@@ -5858,13 +5274,13 @@
     if(bar && bar.parentNode){
       var tools = document.createElement("details");
       tools.className = "more-details tools-details";
-      tools.innerHTML = '<summary>🧰 Other input tools <span>Quick buttons · Dictate · Photo tap-to-assign</span></summary>';
-      bar.parentNode.insertBefore(tools, bar);
+      tools.innerHTML = '<summary>🧰 Other input tools <span>Quick buttons · Photo tap-to-assign</span></summary>';
       tools.appendChild(bar);
+      body.appendChild(tools);
     }
 
     // ── Elements ──
-    var toggle=$("sumToggle"), panel=$("sumPanel"), box=$("sumBox"), micBtn=$("sumMic"),
+    var toggle=$("sumToggle"), panel=$("sumPanel"), box=$("sumBox"),
         photoBtn=$("sumPhotoBtn"), fileIn=$("sumFile"), langSel=$("sumLang"), statusEl=$("sumStatus"),
         useBtn=$("sumUse"), clearBtn=$("sumClear"), photoWrap=$("sumPhotoWrap"), canvas=$("sumCanvas"),
         readBtn=$("sumRead"), wholeBtn=$("sumWhole");
@@ -5872,33 +5288,6 @@
     function say(msg, col){ if(statusEl){ statusEl.textContent = msg; statusEl.style.color = col || "var(--ink-soft)"; } }
     function openPanel(show){ panel.style.display = show ? "flex" : "none"; }
     toggle.onclick = function(){ openPanel(panel.style.display === "none"); };
-
-    // ── 🎤 in-app recording (lower accuracy than the keyboard mic) ──
-    var SR = window.SpeechRecognition || window.webkitSpeechRecognition, rec = null, listening = false;
-    var SPEECH = { en:"en-US", ar:"ar-SA", hi:"hi-IN", ur:"ur-PK" };
-    function stopMic(){ if(rec && listening){ try{ rec.stop(); }catch(_){} } }
-    micBtn.onclick = function(){
-      if(listening){ stopMic(); return; }
-      if(!SR){ showToast("Recording isn’t supported here — use your keyboard’s 🎤 in the box"); box.focus(); return; }
-      rec = new SR(); rec.lang = SPEECH[langSel.value] || "en-US"; rec.continuous = true; rec.interimResults = true;
-      var base = box.value.trim(), finals = "";
-      rec.onstart = function(){ listening = true; micBtn.classList.add("rec"); micBtn.innerHTML = "⏹ <span>وقف / Stop</span>"; say("🔴 Recording…", "var(--red)"); };
-      rec.onresult = function(e){
-        var interim = "";
-        for(var i = e.resultIndex; i < e.results.length; i++){
-          if(e.results[i].isFinal) finals += e.results[i][0].transcript + " "; else interim += e.results[i][0].transcript;
-        }
-        box.value = (base ? base + " " : "") + finals + interim;
-      };
-      rec.onerror = function(e){
-        var m = e.error === "not-allowed" || e.error === "service-not-allowed" ? "Microphone blocked — allow it in browser settings"
-              : e.error === "no-speech" ? "Nothing heard — try again closer to the phone"
-              : e.error === "network" ? "Speech recognition needs internet" : e.error === "aborted" ? "" : "Voice error: " + e.error;
-        if(m) say("⚠️ " + m, "var(--amber)");
-      };
-      rec.onend = function(){ listening = false; micBtn.classList.remove("rec"); micBtn.innerHTML = "🎤 <span>تسجيل / Record</span>"; say("راجع الكلام وعدّل لو فيه غلط، وبعدين دوس ✓", "var(--ink-soft)"); };
-      try{ rec.start(); }catch(err){ say("⚠️ Could not start the microphone", "var(--amber)"); }
-    };
 
     // ── 📷 photo → (optional box) → enhance → read → text into the box ──
     var srcImg = null, scale = 1, sel = null, dragging = false, startPt = null, objUrl = null;
@@ -5985,7 +5374,6 @@
 
     // ── ✓ Use: split into Diagnosis + Plan ──
     useBtn.onclick = function(){
-      stopMic();
       var r = splitSummary(box.value);
       if(!r.dx && !r.plan){ say("مفيش كلام — سجّل أو صوّر أو اكتب الأول.", "var(--amber)"); return; }
       var dx = $("f_diagnosis"), pl = $("f_plan");
@@ -5995,7 +5383,7 @@
       showToast("✓ اتحطت — راجع Diagnosis و Plan تحت، وبعدين Save");
       if(dx && dx.scrollIntoView) dx.scrollIntoView({ block:"center", behavior:"smooth" });
     };
-    clearBtn.onclick = function(){ stopMic(); box.value = ""; photoWrap.style.display = "none"; srcImg = null; sel = null; say("", ""); };
+    clearBtn.onclick = function(){ box.value = ""; photoWrap.style.display = "none"; srcImg = null; sel = null; say("", ""); };
 
     // ── reset each time the window opens; auto-open "More" for labour ──
     function curType(){ var b = document.querySelector("#typeToggle .type-btn.active"); return b ? b.dataset.type : "antenatal"; }
@@ -6008,43 +5396,6 @@
       }).observe(ov, { attributes:true, attributeFilter:["class"] });
     }
     typeField.addEventListener("click", function(){ setTimeout(function(){ if(curType() === "labour") more.open = true; }, 0); });
-  })();
-
-  /* ══════════════════════════════════════════════════════════
-     DICTATION BOX — use the phone keyboard's own 🎤 (far more accurate
-     than the browser engine), then parse the TEXT locally and confirm.
-  ══════════════════════════════════════════════════════════ */
-  (function(){
-    var box = document.getElementById("dictBox"), btn = document.getElementById("dictParseBtn"),
-        clr = document.getElementById("dictClearBtn"), out = document.getElementById("voiceParsed");
-    if(!box || !btn || !out) return;
-    function close(){ out.style.display = "none"; out.innerHTML = ""; }
-    btn.onclick = function(){
-      var text = box.value.trim();
-      if(!text){ showToast("Dictate or type the details first"); return; }
-      if(!window._wbParseVoice){ showToast("Parser not ready — reload the page"); return; }
-      var parsed = window._wbParseVoice(text);
-      out.style.display = "block";
-      out.innerHTML = window._wbBuildReview(parsed, text);
-      var foot = document.createElement("div");
-      foot.style.cssText = "display:flex;gap:8px;margin-top:10px;flex-wrap:wrap;";
-      var ok = document.createElement("button");
-      ok.className = "btn-primary"; ok.textContent = "✓ Confirm and fill form";
-      ok.style.cssText = "font-size:0.82rem;padding:8px 16px;flex:1;";
-      ok.onclick = function(){
-        var edited = Object.assign({}, parsed);
-        out.querySelectorAll("[data-vfield]").forEach(function(i){ edited[i.dataset.vfield] = i.value.trim(); });
-        window._wbApplyParsed(edited);
-        close();
-        showToast("✓ Applied — check the form, then Save");
-      };
-      var no = document.createElement("button");
-      no.className = "btn-outline"; no.textContent = "✕ Cancel";
-      no.style.cssText = "font-size:0.82rem;padding:8px 12px;";
-      no.onclick = close;
-      foot.appendChild(ok); foot.appendChild(no); out.appendChild(foot);
-    };
-    if(clr) clr.onclick = function(){ box.value = ""; close(); };
   })();
 
   /* ══════════════════════════════════════════════════════════
@@ -6134,7 +5485,7 @@
   ══════════════════════════════════════════════════════════ */
   (function(){
     var tabs = document.querySelectorAll(".smart-admit-tab");
-    var panes = { quick:"smartTabQuick", voice:"smartTabVoice", photo:"smartTabPhoto" };
+    var panes = { quick:"smartTabQuick", photo:"smartTabPhoto" };
     tabs.forEach(function(tab){
       tab.onclick = function(){
         tabs.forEach(function(t){ t.classList.remove("active"); });
@@ -6351,16 +5702,6 @@
     if(cameraInput) cameraInput.onchange = function(e){ if(e.target.files[0]) loadFile(e.target.files[0]); e.target.value = ""; };
     if(fileInput)   fileInput.onchange   = function(e){ if(e.target.files[0]) loadFile(e.target.files[0]); e.target.value = ""; };
   })();
-
-  /* ══════════════════════════════════════════════════════════
-     VOICE → ENGLISH OUTPUT translation layer
-     All parsed fields are normalised to English before
-     being applied to the form — name stays as spoken,
-     diagnosis/acuity/type always output in English.
-  ══════════════════════════════════════════════════════════ */
-  // This is handled inside parseVoiceText() — DIAGNOSIS_MAP always outputs
-  // English values, ACUITY_WORDS and TYPE_WORDS always output English keys.
-  // The name field keeps whatever the user spoke (correct for Arabic names).
 
   /* ── Dark mode toggle ───────────────────────────────────────
      Persists user's preference to localStorage.
