@@ -82,12 +82,11 @@ Every move is written to the audit log (ward, bed, anonymous ID — no name).
 
 - Push notifications only work while the app is open (no server sends FCM yet; VAPID key empty).
 - Audit log keeps 30 days / 500 events — export weekly (Lead panel).
-- In-app speech and photo reading are less accurate than the phone keyboard's mic;
-  every result is editable and nothing saves until "Save Patient".
+- Photo reading is less accurate than typing; every result is editable and nothing saves until "Save Patient".
 - Consultants/seniors cannot approve staff under the current rules (Lead / Unit head only).
 
 ## Version
 
-v3.15.0 — full-screen add/edit on phones, easier ward-to-ward transfer, voice removed, privacy & data-size controls, per-bed saves, shared length-of-stay thresholds, authenticated-and-approved
-security rules, simplified admit (⚡ Summary + More details), Quick/Dictate/Photo tools,
+v3.15.1 — full-screen add/edit on phones, easier ward-to-ward transfer, voice removed, privacy & data-size controls, per-bed saves, shared length-of-stay thresholds, authenticated-and-approved
+security rules, simplified admit (⚡ Summary + More details), Quick/Photo tools,
 Labour Room, HOD dashboard, audit viewer, staff activity log.

@@ -225,7 +225,7 @@
 <div id="grid"></div>
 
 <footer>
-  <div style="margin-bottom:4px;">🩺 Ward Board &nbsp;·&nbsp; <span id="appVersion">v3.15.0</span> &nbsp;·&nbsp; <button onclick="document.getElementById('shortcutsOverlay').classList.add('show')" style="background:none;border:none;color:var(--ink-mute);font-size:0.72rem;cursor:pointer;padding:0;font-family:inherit;">⌨️ Keyboard shortcuts</button></div>
+  <div style="margin-bottom:4px;">🩺 Ward Board &nbsp;·&nbsp; <span id="appVersion">v3.15.1</span> &nbsp;·&nbsp; <button onclick="document.getElementById('shortcutsOverlay').classList.add('show')" style="background:none;border:none;color:var(--ink-mute);font-size:0.72rem;cursor:pointer;padding:0;font-family:inherit;">⌨️ Keyboard shortcuts</button></div>
   <div>For clinical workflow support during duty — not a substitute for the EHR</div>
 </footer>
 
@@ -662,8 +662,7 @@
       </div>
     </div>
     <div id="patientSaveError" role="alert" aria-live="polite" style="display:none;margin:0 16px 8px;padding:10px 12px;border-radius:8px;background:#fbeae9;color:#8f1d18;font-size:0.9rem;"></div>
-    <!-- Voice admit UI -->
-    <!-- Smart Admit Bar — Voice + Photo OCR -->
+        <!-- Smart Admit Bar — Quick buttons + Photo reading -->
     <div id="voiceAdmitBar" style="border-top:0.5px solid var(--line-soft);background:var(--paper);">
 
       <!-- Tab switcher -->
@@ -674,7 +673,7 @@
 
       <!-- QUICK TAB — tap, don't type -->
       <div id="smartTabQuick" style="padding:10px 18px;display:flex;flex-direction:column;gap:10px;">
-        <div class="qa-hint">Type the name above, then tap. No speech, no typing, works offline.</div>
+        <div class="qa-hint">Type the name above, then tap. Works offline.</div>
         <div><div class="qa-label">Type</div><div id="qaType" class="qa-chips"></div></div>
         <div><div class="qa-label">Diagnosis <span>(tap one or more — or type above)</span></div><div id="qaDx" class="qa-chips"></div></div>
         <div id="qaWeeksWrap"><div class="qa-label">Gestation</div>

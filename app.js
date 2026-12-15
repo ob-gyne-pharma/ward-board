@@ -1645,6 +1645,18 @@
     }
   }
 
+  // The round activity button hides while you scroll down (it used to cover the card buttons) and returns when you scroll up
+  (function(){
+    var btn = document.getElementById("activityFeedBtn"); if(!btn) return;
+    var lastY = window.scrollY || 0;
+    window.addEventListener("scroll", function(){
+      var y = window.scrollY || 0;
+      if(Math.abs(y - lastY) < 8) return;
+      btn.classList.toggle("fab-hide", y > lastY && y > 120);
+      lastY = y;
+    }, { passive:true });
+  })();
+
   var _safeEl22 = document.getElementById("activityFeedBtn"); if(_safeEl22) _safeEl22.onclick = function(){
     _feedOpen = !_feedOpen;
     document.getElementById("activityFeedPanel").classList.toggle("open", _feedOpen);
@@ -2448,17 +2460,18 @@
 
     var actions = document.createElement("div");
     actions.className = "bed-actions";
-    actions.style.cssText = "display:flex;gap:6px;padding:10px 12px;border-top:1px solid var(--line-soft);background:var(--paper);align-items:center;";
+    actions.style.cssText = "display:flex;flex-wrap:wrap;gap:6px;padding:10px 12px;border-top:1px solid var(--line-soft);background:var(--paper);align-items:center;";
 
     // Dominant primary action
     var updateBtn = document.createElement("button");
     updateBtn.className = "btn-primary";
-    updateBtn.style.cssText = "flex:1;font-size:0.82rem;padding:9px 12px;";
+    updateBtn.style.cssText = "flex:1 1 100%;font-size:0.84rem;padding:11px 12px;";
     updateBtn.textContent = "✚ Progress update";
     updateBtn.onclick = function(){ openProgressModal(room, bed); };
 
     // ⋯ More menu
     var moreWrap = document.createElement("div");
+    moreWrap.className = "more-wrap";
     moreWrap.style.cssText = "position:relative;";
     var moreBtn = document.createElement("button");
     moreBtn.className = "btn-outline";
@@ -2469,8 +2482,6 @@
     var moreMenu = document.createElement("div");
     moreMenu.style.cssText = "display:none;position:absolute;bottom:calc(100% + 6px);right:0;background:var(--card);border:1px solid var(--line);border-radius:var(--r-md);box-shadow:0 8px 24px rgba(0,0,0,0.15);min-width:160px;z-index:50;overflow:hidden;";
     moreMenu.innerHTML =
-      '<button class="overflow-item" id="moreEdit_'+room+bed+'">✏️ Edit patient</button>' +
-      '<button class="overflow-item" id="moreTx_'+room+bed+'">🔀 Transfer</button>' +
       '<button class="overflow-item" id="moreShare_'+room+bed+'">📤 Share summary</button>' +
       '<button class="overflow-item" id="morePrint_'+room+bed+'">🖨️ Print card</button>' +
       '<button class="overflow-item" id="moreQR_'+room+bed+'">📱 QR code for bed</button>' +
@@ -2513,10 +2524,14 @@
     moreWrap.appendChild(moreBtn);
     moreWrap.appendChild(moreMenu);
     var txQuick = document.createElement("button");
-    txQuick.className = "btn-outline"; txQuick.style.cssText = "padding:9px 12px;font-size:0.82rem;white-space:nowrap;";
+    txQuick.className = "btn-outline act-sec";
     txQuick.textContent = "🔀 Transfer"; txQuick.title = "Move to another ward";
     txQuick.onclick = function(e){ e.stopPropagation(); openTransferModal(room, bed); };
+    var editBtn = document.createElement("button");
+    editBtn.className = "btn-outline act-sec"; editBtn.textContent = "✏️ Edit"; editBtn.title = "Edit patient details";
+    editBtn.onclick = function(e){ e.stopPropagation(); openPatientModal(room, bed, patient); };
     actions.appendChild(updateBtn);
+    actions.appendChild(editBtn);
     actions.appendChild(txQuick);
     actions.appendChild(moreWrap);
     card.appendChild(actions);
@@ -3947,7 +3962,7 @@
     var data = JSON.stringify({
       exportedAt: nowISO(),
       exportedBy: getStaffName()||"Lead",
-      appVersion: "v3.15.0",
+      appVersion: "v3.15.1",
       state: state
     }, null, 2);
     var blob = new Blob([data], {type:"application/json"});
@@ -3987,7 +4002,7 @@
       blob = new Blob([JSON.stringify({
         exportedAt: nowISO(),
         exportedBy: getStaffName()||"Lead",
-        appVersion: "v3.15.0",
+        appVersion: "v3.15.1",
         entries: rows
       }, null, 2)], {type:"application/json"});
     } else {
@@ -4847,11 +4862,11 @@
     clearTimeout(_persistTimer); clearTimeout(_renderTimer); _remoteSig = null;
     try { ["wb_my_role", "wb_hospital_id", "wb_dept_id"].concat([STORAGE_KEY]).forEach(function(k){ localStorage.removeItem(k); }); } catch(e){}
     try { state = normalizeState({}); } catch(e){ state = { wards:{}, wardOrder:[], hodLog:[] }; }
-    ["grid", "statPills", "hodDashboard", "hodWardBreakdown", "auditTimeline", "perfTable", "voiceParsed"].forEach(function(id){
+    ["grid", "statPills", "hodDashboard", "hodWardBreakdown", "auditTimeline", "perfTable"].forEach(function(id){
       var el = document.getElementById(id); if(el) el.innerHTML = "";
     });
     document.querySelectorAll(".overlay.show").forEach(function(o){ o.classList.remove("show"); });
-    document.querySelectorAll("#patientOverlay input, #patientOverlay textarea, #progressOverlay input, #progressOverlay textarea, #dictBox").forEach(function(el){
+    document.querySelectorAll("#patientOverlay input, #patientOverlay textarea, #progressOverlay input, #progressOverlay textarea").forEach(function(el){
       if(el.type !== "checkbox" && el.type !== "radio") el.value = "";
     });
   };
@@ -5194,7 +5209,7 @@
 
   /* ══════════════════════════════════════════════════════════
      SIMPLE ADMIT — one ⚡ Summary button for Diagnosis + Plan
-     (record / photo / type), everything else tucked under "More details".
+     (type / photo), everything else tucked under "More details".
   ══════════════════════════════════════════════════════════ */
   function splitSummary(text){
     var t = String(text || "").replace(/\r/g, "").trim();
@@ -5233,7 +5248,7 @@
     // ── "More details" accordion ──
     var more = document.createElement("details");
     more.id = "moreDetails"; more.className = "more-details";
-    more.innerHTML = '<summary>➕ More details <span>تفاصيل أكتر — situation, vitals, labs, team…</span></summary><div class="more-body"></div>';
+    more.innerHTML = '<summary>➕ More details <span>situation, vitals, labs, team…</span></summary><div class="more-body"></div>';
     var moreBody = more.querySelector(".more-body");
     if(unitField) moreBody.appendChild(unitField);
 
@@ -5242,24 +5257,24 @@
     card.id = "sumCard";
     card.innerHTML =
       '<button type="button" id="sumToggle" class="sum-main"><span class="sum-ic">⚡</span>' +
-        '<span><strong>Summary — Diagnosis &amp; Plan</strong><small>سجّل صوت · صوّر · أو اكتب — ويتحط في مكانه</small></span></button>' +
+        '<span><strong>Summary — Diagnosis &amp; Plan</strong><small>Type it or photograph it — it goes into Diagnosis and Plan</small></span></button>' +
       '<div id="sumPanel" class="sum-panel" style="display:none;">' +
         '<div class="sum-row">' +
-          '<button type="button" id="sumPhotoBtn" class="sum-btn">📷 <span>تصوير / Photo</span></button>' +
-          '<select id="sumLang" class="qa-select"><option value="en">English</option><option value="ar">العربية</option><option value="hi">हिन्दी</option><option value="ur">اردو</option></select>' +
+          '<button type="button" id="sumPhotoBtn" class="sum-btn">📷 <span>Photo</span></button>' +
+          '<select id="sumLang" class="qa-select" title="Language of the text in the photo"><option value="en">English</option><option value="ar">Arabic + English</option><option value="hi">Hindi + English</option><option value="ur">Urdu + English</option></select>' +
           '<input type="file" id="sumFile" accept="image/*" style="display:none;">' +
         '</div>' +
         '<textarea id="sumBox" rows="3" dir="auto" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="Type or paste here…&#10;e.g. Pre-eclampsia 36 weeks. Plan: MgSO4, deliver tomorrow"></textarea>' +
         '<div id="sumPhotoWrap" style="display:none;">' +
-          '<div class="sum-hint">اسحب مربع حوالين الكلام المطلوب (أدق) — drag a box around the text you need</div>' +
+          '<div class="sum-hint">Drag a box around the text you need (more accurate)</div>' +
           '<div class="sum-canvas-wrap"><canvas id="sumCanvas"></canvas></div>' +
           '<div class="sum-row" style="margin-top:6px;"><button type="button" id="sumRead" class="btn-primary" style="font-size:0.82rem;padding:7px 14px;border-radius:999px;">🔍 Read whole image</button>' +
           '<button type="button" id="sumWhole" class="btn-outline" style="font-size:0.8rem;padding:6px 12px;border-radius:999px;">Whole image</button></div>' +
         '</div>' +
         '<div id="sumStatus" class="sum-hint"></div>' +
-        '<div class="sum-row"><button type="button" id="sumUse" class="btn-primary" style="flex:1;">✓ حطها في Diagnosis &amp; Plan</button>' +
-          '<button type="button" id="sumClear" class="btn-outline">مسح</button></div>' +
-        '<div class="sum-hint">💡 اكتب كلمة <strong>Plan</strong> قبل الخطة: “Pre-eclampsia 36 weeks. Plan: MgSO4, deliver tomorrow”. من غيرها كل الكلام يروح Diagnosis. وتقدر تستخدم ميكروفون الكيبورد بتاع موبايلك.</div>' +
+        '<div class="sum-row"><button type="button" id="sumUse" class="btn-primary" style="flex:1;">✓ Put in Diagnosis &amp; Plan</button>' +
+          '<button type="button" id="sumClear" class="btn-outline">Clear</button></div>' +
+        '<div class="sum-hint">💡 Write <strong>Plan</strong> before the plan: “Pre-eclampsia 36 weeks. Plan: MgSO4, deliver tomorrow”. Without it, everything goes to Diagnosis.</div>' +
       '</div>';
 
     // ── Re-order: essentials on top, the rest inside "More details" ──
@@ -5269,7 +5284,7 @@
     });
     [notice, nameRow, card, dxField, planField, typeField, acuField, more].forEach(function(n){ if(n) body.appendChild(n); });
 
-    // ── Other input tools (Quick / Dictate / Photo tabs) collapsed ──
+    // ── Other input tools (Quick / Photo tabs) collapsed ──
     var bar = $("voiceAdmitBar");
     if(bar && bar.parentNode){
       var tools = document.createElement("details");
@@ -5326,7 +5341,7 @@
         scale = Math.min(maxW / img.naturalWidth, maxH / img.naturalHeight, 1);
         canvas.width = Math.round(img.naturalWidth * scale); canvas.height = Math.round(img.naturalHeight * scale);
         redraw(); readBtn.textContent = "🔍 Read whole image";
-        say("اسحب مربع حوالين الكلام، وبعدين دوس Read.", "var(--ink-soft)");
+        say("Drag a box around the text, then tap Read.", "var(--ink-soft)");
       };
       img.onerror = function(){ say("Could not open that image.", "var(--red)"); };
       img.src = objUrl;
@@ -5367,7 +5382,7 @@
             var txt = (r.data.text || "").split("\n").map(function(l){ return l.trim(); }).filter(Boolean).join("\n");
             if(!txt){ say("No text found — try a tighter box or less glare.", "var(--amber)"); return; }
             box.value = (box.value.trim() ? box.value.trim() + "\n" : "") + txt;
-            say("✓ اتضاف الكلام فوق — امسح أي حاجة مش عايزها وعدّل، وبعدين دوس ✓", "var(--accent)");
+            say("✓ Text added above — delete anything you don’t need, then tap Put in Diagnosis & Plan.", "var(--accent)");
           }).catch(function(err){ say("Reading failed: " + (err.message || err), "var(--red)"); });
       });
     };
@@ -5375,12 +5390,12 @@
     // ── ✓ Use: split into Diagnosis + Plan ──
     useBtn.onclick = function(){
       var r = splitSummary(box.value);
-      if(!r.dx && !r.plan){ say("مفيش كلام — سجّل أو صوّر أو اكتب الأول.", "var(--amber)"); return; }
+      if(!r.dx && !r.plan){ say("Nothing to put yet — type or photograph the summary first.", "var(--amber)"); return; }
       var dx = $("f_diagnosis"), pl = $("f_plan");
       if(r.dx && dx){ dx.value = r.dx; dx.dispatchEvent(new Event("input", { bubbles:true })); }
       if(r.plan && pl){ pl.value = r.plan; pl.dispatchEvent(new Event("input", { bubbles:true })); }
       openPanel(false);
-      showToast("✓ اتحطت — راجع Diagnosis و Plan تحت، وبعدين Save");
+      showToast("✓ Done — check Diagnosis and Plan below, then Save");
       if(dx && dx.scrollIntoView) dx.scrollIntoView({ block:"center", behavior:"smooth" });
     };
     clearBtn.onclick = function(){ box.value = ""; photoWrap.style.display = "none"; srcImg = null; sel = null; say("", ""); };
@@ -5399,7 +5414,7 @@
   })();
 
   /* ══════════════════════════════════════════════════════════
-     QUICK ADMIT — tap type / diagnosis / acuity. No speech, no typing.
+     QUICK ADMIT — tap type / diagnosis / acuity instead of typing.
   ══════════════════════════════════════════════════════════ */
   (function(){
     var TYPES = [["antenatal","Antenatal"],["postnatal","Postnatal"],["gynae","Gynae"],["labour","🤱 Labour"]];
@@ -5481,7 +5496,7 @@
   })();
 
   /* ══════════════════════════════════════════════════════════
-     SMART ADMIT — Tab switcher (Voice / Photo)
+     SMART ADMIT — Tab switcher (Quick / Photo)
   ══════════════════════════════════════════════════════════ */
   (function(){
     var tabs = document.querySelectorAll(".smart-admit-tab");

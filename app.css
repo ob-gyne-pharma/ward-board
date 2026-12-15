@@ -1472,3 +1472,17 @@
     .fs-overlay #patientSaveError { flex: 0 0 auto; }
     .tools-details { margin: 0; }
   }
+
+  /* ── Patient card actions: Update on top; Edit · Transfer · ⋯ underneath ── */
+  .bed-actions { flex-wrap: wrap; }
+  .bed-actions > .btn-primary { flex: 1 1 100%; }
+  .bed-actions > .act-sec { flex: 1 1 0; min-width: 0; padding: 10px 6px; white-space: nowrap; font-size: 0.82rem; }
+  .bed-actions > .more-wrap { flex: 0 0 56px; }
+  .bed-actions > .more-wrap > button { width: 100%; min-width: 0; padding: 10px 0; }
+  body.view-compact .bed-actions > .act-sec,
+  body.view-compact .bed-actions > .more-wrap,
+  body.view-compact .bed-actions > .more-wrap > button { display: block !important; }
+  @media (max-width: 640px) { #grid { padding-bottom: 120px; } }   /* last card stays clear of the round feed button */
+
+  #activityFeedBtn { transition: transform .2s ease, opacity .2s ease; }
+  #activityFeedBtn.fab-hide { transform: translateY(96px); opacity: 0; pointer-events: none; }
